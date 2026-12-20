@@ -1,0 +1,362 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:requests_inspector_viewer/src/certificate.dart';
+import 'package:requests_inspector_viewer/src/qr_code.dart';
+import 'package:requests_inspector_viewer/src/store.dart';
+import 'package:requests_inspector_viewer/src/viewer_server.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late Directory page;
+  late ViewerServer server;
+  final client = HttpClient()..badCertificateCallback = ((_, _, _) => true);
+
+  setUp(() async {
+    page = Directory.systemTemp.createTempSync('viewer_page');
+    File('${page.path}/index.html').writeAsStringSync('the page');
+    server = await ViewerServer.start(
+      phoneHost: InternetAddress.loopbackIPv4,
+      page: page,
+      computerName: 'Computer',
+    );
+  });
+
+  tearDown(() async {
+    await server.close();
+    page.deleteSync(recursive: true);
+  });
+
+  Future<(int, String)> send(
+    String method,
+    Uri url, {
+    Map<String, String> headers = const {},
+    Object? body,
+  }) async {
+    final request = await client.openUrl(method, url);
+    headers.forEach((name, value) => request.headers.set(name, value));
+    if (body != null) request.add(utf8.encode(jsonEncode(body)));
+    final response = await request.close();
+    return (response.statusCode, await utf8.decodeStream(response));
+  }
+
+  Uri onPage(String path, {bool withKey = true}) => server.pageUrl.replace(
+    path: path,
+    queryParameters: withKey ? server.pageUrl.queryParameters : {},
+  );
+  Uri onPhone(String path) =>
+      Uri.parse('https://127.0.0.1:${server.phonePort}$path');
+
+  Map<String, Object?> pairBody([String? secret]) => {
+    'version': 1,
+    'secret': secret ?? server.pairing.code.split('-').last,
+    'name': 'Phone',
+    'platform': 'test',
+  };
+
+  Future<String> pair() async {
+    final (status, body) = await send(
+      'POST',
+      onPhone('/pair'),
+      body: pairBody(),
+    );
+    expect(status, 200);
+    return (jsonDecode(body) as Map)['token'] as String;
+  }
+
+  group('page', () {
+    test('is served with headers that keep it local', () async {
+      final request = await client.getUrl(server.pageUrl);
+      final response = await request.close();
+      expect(await utf8.decodeStream(response), 'the page');
+      final policy = response.headers.value('content-security-policy')!;
+      expect(policy, contains("default-src 'none'"));
+      expect(policy, contains("frame-ancestors 'none'"));
+      expect(policy, isNot(contains('https:')));
+      expect(response.headers.value('x-content-type-options'), 'nosniff');
+      expect(response.headers.value('access-control-allow-origin'), isNull);
+    });
+
+    test('refuses other Host and Origin headers', () async {
+      final port = server.pagePort;
+      expect(
+        (await send(
+          'GET',
+          onPage('/'),
+          headers: {'host': 'evil.example:$port'},
+        )).$1,
+        403,
+      );
+      for (final origin in [
+        'http://evil.example',
+        'https://127.0.0.1:$port',
+        'http://127.0.0.1:${port + 1}',
+        'null',
+      ]) {
+        for (final path in ['/', '/api/session', '/api/live']) {
+          expect(
+            (await send('GET', onPage(path), headers: {'origin': origin})).$1,
+            403,
+            reason: '$origin $path',
+          );
+        }
+      }
+      expect(
+        (await send(
+          'GET',
+          onPage('/api/session'),
+          headers: {'origin': 'http://localhost:$port'},
+        )).$1,
+        200,
+      );
+    });
+
+    test('the API needs the key', () async {
+      for (final (method, path) in [
+        ('GET', '/api/session'),
+        ('POST', '/api/session'),
+        ('GET', '/api/requests/1'),
+        ('GET', '/api/live'),
+      ]) {
+        expect((await send(method, onPage(path, withKey: false))).$1, 401);
+      }
+    });
+
+    test('a live connection needs an Origin', () async {
+      expect((await send('GET', onPage('/api/live'))).$1, 404);
+      final url = onPage('/api/live').replace(scheme: 'ws').toString();
+      final socket = await WebSocket.connect(
+        url,
+        headers: {'origin': 'http://127.0.0.1:${server.pagePort}'},
+      );
+      await socket.close();
+    });
+
+    test('serves nothing outside its folder', () async {
+      for (final path in ['/../pubspec.yaml', '/%2e%2e/x', '/missing.js']) {
+        expect(
+          (await send('GET', server.pageUrl.resolve(path))).$1,
+          isIn([404, 400]),
+        );
+      }
+    });
+
+    test('listens on this computer only', () async {
+      final addresses = await NetworkInterface.list();
+      for (final address
+          in addresses
+              .expand((interface) => interface.addresses)
+              .where((address) => address.type == InternetAddressType.IPv4)) {
+        await expectLater(
+          Socket.connect(
+            address,
+            server.pagePort,
+            timeout: const Duration(seconds: 2),
+          ),
+          throwsA(isA<SocketException>()),
+          reason: address.address,
+        );
+      }
+    });
+  });
+
+  group('phone', () {
+    test('gets nothing without pairing', () async {
+      expect((await send('GET', onPhone('/live'))).$1, 401);
+      expect(
+        (await send(
+          'GET',
+          onPhone('/live'),
+          headers: {'authorization': 'Bearer guess'},
+        )).$1,
+        401,
+      );
+      for (final path in ['/', '/index.html', '/api/session']) {
+        expect((await send('GET', onPhone(path))).$1, 404);
+      }
+    });
+
+    test('a browser is refused', () async {
+      expect(
+        (await send(
+          'POST',
+          onPhone('/pair'),
+          headers: {'origin': 'https://evil.example'},
+          body: pairBody(),
+        )).$1,
+        403,
+      );
+    });
+
+    test('plain HTTP is refused', () async {
+      await expectLater(
+        send(
+          'POST',
+          onPhone('/pair').replace(scheme: 'http'),
+          body: pairBody(),
+        ),
+        throwsA(isA<IOException>()),
+      );
+    });
+
+    test('five wrong codes lock pairing until a new code is made', () async {
+      final right = server.pairing.code.split('-').last;
+      final wrong = right == '0000' ? '1111' : '0000';
+      for (var i = 0; i < 5; i++) {
+        expect(
+          (await send('POST', onPhone('/pair'), body: pairBody(wrong))).$1,
+          403,
+        );
+      }
+      final (status, body) = await send(
+        'POST',
+        onPhone('/pair'),
+        body: pairBody(right),
+      );
+      expect(status, 403);
+      expect(body, contains('Too many wrong codes'));
+      server.renewCode();
+      await pair();
+    });
+
+    test('bad and huge pairing requests are refused', () async {
+      expect((await send('POST', onPhone('/pair'), body: 'text')).$1, 400);
+      expect(
+        (await send('POST', onPhone('/pair'), body: {'version': 99})).$1,
+        426,
+      );
+      // The viewer stops reading, so the connection may end without an answer.
+      final status = await send(
+        'POST',
+        onPhone('/pair'),
+        body: {...pairBody(), 'name': 'x' * 10000},
+      ).then((answer) => answer.$1, onError: (_) => 400);
+      expect(status, 400);
+    });
+
+    test('rubbish from a paired phone does not stop the viewer', () async {
+      final socket = await WebSocket.connect(
+        onPhone('/live').replace(scheme: 'wss').toString(),
+        headers: {'authorization': 'Bearer ${await pair()}'},
+        customClient: client,
+      );
+      socket
+        ..add('not json')
+        ..add('{"t":"state"}')
+        ..add(Uint8List(100))
+        ..add(utf8.encode('{"t":"request"}\n1\n2\n3\n4\n5\n6'))
+        ..add(
+          utf8.encode(
+            '{"t":"request","number":1,"summary":{"method":7,"url":[]}}\n1\n2\n3\n4\n5\n6',
+          ),
+        );
+      expect(await socket.first, '{"t":"received","number":1}');
+      final (status, parts) = await send('GET', onPage('/api/requests/1'));
+      expect((status, parts), (200, '1\n2\n3\n4\n5\n6'));
+      await socket.close();
+    });
+  });
+
+  test(
+    'the certificate is new every time and matches its fingerprint',
+    () async {
+      final other = ViewerCertificate.create();
+      expect(
+        server.pairing.code.replaceAll('-', ''),
+        isNot(startsWith(other.fingerprint)),
+      );
+      final socket = await SecureSocket.connect(
+        '127.0.0.1',
+        server.phonePort,
+        onBadCertificate: (_) => true,
+      );
+      expect(
+        server.pairing.code.replaceAll('-', ''),
+        startsWith(
+          ViewerCertificate.fingerprintOf(
+            Uint8List.fromList(socket.peerCertificate!.der),
+          ),
+        ),
+      );
+      socket.destroy();
+    },
+  );
+
+  test('names can not change the terminal or the page', () {
+    expect(ViewerServer.cleanName('\x1b[31mred\x07\u202e', 'x'), '[31mred');
+    expect(ViewerServer.cleanName('a' * 100, 'x'), hasLength(40));
+    expect(ViewerServer.cleanName(' \n', 'fallback'), 'fallback');
+    expect(ViewerServer.cleanName(5, 'fallback'), 'fallback');
+  });
+
+  group('store', () {
+    Entry entry(int id, [int size = 10]) =>
+        Entry(id: id, source: 's', summary: const {}, parts: Uint8List(size));
+
+    test('makes room by removing the oldest', () {
+      final store = Store(maxEntries: 2, maxBytes: 100);
+      expect(store.add(entry(1)), isEmpty);
+      expect(store.add(entry(2)), isEmpty);
+      expect(store.add(entry(3)), [1]);
+      expect(store.add(entry(4, 95)), [2, 3]);
+      // One large request is still shown.
+      expect(store.add(entry(5, 500)), [4]);
+      expect(store.entries.single.id, 5);
+    });
+
+    test('a session survives saving and opening, with exact numbers', () async {
+      const parts =
+          '{"a":"b"}\nnull\n{"id":12345678901234567890}\nnull\n{"c":["d"]}\n'
+          '{"id":9007199254740993,"text":"line\\nbreak ü 漢"}';
+      final saved = SessionFile.write([
+        Entry(
+          id: 1,
+          source: 'phone-1',
+          summary: cleanSummary({
+            'method': 'GET',
+            'url': 'https://example.com',
+            'viewOnly': null,
+          })..['againOf'] = 7,
+          parts: utf8.encode(parts),
+        ),
+      ], (_) => 'My phone');
+      final opened = await SessionFile.read(
+        Stream.fromIterable(saved)
+            .transform(utf8.decoder)
+            .transform(const LineSplitter()),
+      ).single;
+      expect(opened.source, 'My phone');
+      expect(opened.id, 1);
+      expect(opened.againOf, 7);
+      expect(opened.summary['url'], 'https://example.com');
+      expect(opened.summary['viewOnly'], 'session');
+      expect(utf8.decode(opened.parts), contains('9007199254740993'));
+      expect(utf8.decode(opened.parts), contains('line\\nbreak ü 漢'));
+    });
+
+    test('other files are refused', () {
+      for (final lines in [
+        <String>[],
+        ['{"log":{}}'],
+        ['[]'],
+        ['{"format":"requests_inspector_session","version":2}'],
+        ['{"format":"requests_inspector_session","version":1}', '{}'],
+      ]) {
+        expect(
+          SessionFile.read(Stream.fromIterable(lines)).toList(),
+          throwsFormatException,
+        );
+      }
+    });
+  });
+
+  test('the QR code has its three corner squares', () {
+    final rows = qrRows('${server.pairingLink('192.168.1.5')}');
+    expect(rows.first, startsWith('1111111'));
+    expect(rows.first, endsWith('1111111'));
+    expect(rows.last, startsWith('1111111'));
+    expect(rows.every((row) => row.length == rows.length), isTrue);
+    expect(qrText(rows).split('\n').length, greaterThan(rows.length ~/ 2));
+  });
+}

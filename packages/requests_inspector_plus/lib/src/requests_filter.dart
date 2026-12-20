@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:requests_inspector_plus/src/enums/requests_methods.dart';
 import 'package:requests_inspector_plus/src/helpers/graphql_helper.dart';
+import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/request_details.dart';
 
 abstract class RequestFilter {
@@ -15,7 +16,7 @@ class RequestMethodFilter implements RequestFilter {
 
   @override
   bool Function(RequestDetails requestDetails) get requestFilter =>
-      (requestDetails) => requestDetails.requestMethod == requestMethod;
+      (requestDetails) => requestDetails.methodName == requestMethod.name;
 }
 
 class RequestUrlFilter implements RequestFilter {

@@ -1,0 +1,9 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # The page is built from the sources of the two packages next to it.
+    implementation_imports: ignore
+  exclude:
+    - build/**
+    - web/**

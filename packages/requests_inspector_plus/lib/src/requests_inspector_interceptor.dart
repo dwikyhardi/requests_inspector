@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../requests_inspector_plus.dart';
 import 'helpers/graphql_helper.dart';
+import 'live_viewer/captured_request.dart';
+import 'live_viewer/rules.dart';
+import 'live_viewer/unmask.dart';
 
 /// Dio interceptor that feeds every request/response into the
 /// [InspectorController] backing the inspector UI.
@@ -46,19 +51,42 @@ class RequestsInspectorInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     options.extra[_startTimeKey] = DateTime.now();
+    options.clearRuleMarks();
+    if (!_isCapturingEnabled) return super.onRequest(options, handler);
 
-    if (!_isCapturingEnabled || !InspectorController().requestStopperEnabled)
-      return super.onRequest(options, handler);
+    final viewer = InspectorController().liveViewer;
+    if (viewer.pausesRequests) {
+      final next = await _pauseRequest(viewer, options);
+      if (next != null) return _send(viewer, next, handler);
+    }
+
+    if (!InspectorController().requestStopperEnabled)
+      return _send(viewer, options, handler);
 
     final requestDetails = _convertToRequestDetails(options);
     final newRequestDetails = await InspectorController().editRequest(
       requestDetails,
     );
 
-    if (newRequestDetails == null) return super.onRequest(options, handler);
+    if (newRequestDetails == null) return _send(viewer, options, handler);
 
-    final newOptions = _copyRequestToNewOptions(options, newRequestDetails);
-    return super.onRequest(newOptions, handler);
+    final newOptions = _copyRequestToNewOptions(
+      options,
+      requestDetails,
+      newRequestDetails,
+    );
+    return _send(viewer, newOptions, handler);
+  }
+
+  /// Lets [options] go on, or does what the rules of the computer say.
+  Future<void> _send(
+    LiveViewer viewer,
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    final rules = viewer.activeRules;
+    if (rules.isEmpty) return super.onRequest(options, handler);
+    return applyRules(rules, options, () => _capture(options), handler);
   }
 
   @override
@@ -66,10 +94,18 @@ class RequestsInspectorInterceptor extends Interceptor {
     Response response,
     ResponseInterceptorHandler handler,
   ) async {
+    if (slowDown(response) case final wait?) await wait;
     final dateTime = DateTime.now();
 
-    if (_isCapturingEnabled && InspectorController().responseStopperEnabled) {
-      final url = _extractUrl(response.requestOptions).key;
+    final viewer = InspectorController().liveViewer;
+    final isPausedOnComputer = _isCapturingEnabled &&
+        viewer.pausesResponses &&
+        await _pauseResponse(viewer, response);
+
+    if (!isPausedOnComputer &&
+        _isCapturingEnabled &&
+        InspectorController().responseStopperEnabled) {
+      final (url, _) = _extractUrl(response.requestOptions);
       final oldResponseData = ResponseDetails(
         url: url,
         statusCode: response.statusCode ?? 0,
@@ -86,12 +122,7 @@ class RequestsInspectorInterceptor extends Interceptor {
         response.statusCode = newResponseData.statusCode;
         // Update headers if they were modified
         if (newResponseData.headers != null) {
-          response.headers.clear();
-          if (newResponseData.headers is Map) {
-            (newResponseData.headers as Map).forEach((key, value) {
-              response.headers.add(key.toString(), value.toString());
-            });
-          }
+          _replaceHeaders(response, newResponseData.headers);
         }
       }
     }
@@ -99,6 +130,7 @@ class RequestsInspectorInterceptor extends Interceptor {
     _record(
       options: response.requestOptions,
       statusCode: response.statusCode ?? 0,
+      responseHeaders: response.headers.map,
       responseBody: response.data,
       receivedTime: dateTime,
     );
@@ -107,9 +139,16 @@ class RequestsInspectorInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    final wait = slowDown(err.response);
+    if (wait == null) return _finish(err, handler);
+    wait.whenComplete(() => _finish(err, handler));
+  }
+
+  void _finish(DioException err, ErrorInterceptorHandler handler) {
     _record(
       options: err.requestOptions,
       statusCode: err.response?.statusCode ?? 0,
+      responseHeaders: err.response?.headers.map,
       responseBody: err.response?.data ?? err.message,
       receivedTime: DateTime.now(),
     );
@@ -122,82 +161,243 @@ class RequestsInspectorInterceptor extends Interceptor {
   void _record({
     required RequestOptions options,
     required int statusCode,
+    required Map<String, List<String>>? responseHeaders,
     required dynamic responseBody,
     required DateTime receivedTime,
   }) {
     if (!_isCapturingEnabled) return;
 
-    final graphql = GraphQLHelper.parse(options.data);
-    final urlAndQueryParMapEntry = _extractUrl(options);
     InspectorController().addNewRequest(
-      RequestDetails(
-        requestName: graphql?.operationName,
-        requestMethod: _resolveMethod(options.method),
-        url: urlAndQueryParMapEntry.key,
+      _capture(options).show(
         statusCode: statusCode,
-        headers: _mask(options.headers),
-        queryParameters: _mask(urlAndQueryParMapEntry.value),
-        requestBody: _mask(options.data),
-        graphqlRequestVars: _mask(graphql?.variables),
-        responseBody: _mask(responseBody),
+        responseHeaders: responseHeaders,
+        responseBody: responseBody,
+        labels: options.labels,
         sentTime: options.extra[_startTimeKey] as DateTime? ?? DateTime.now(),
         receivedTime: receivedTime,
       ),
     );
   }
 
-  /// Returns a masked copy of [data] when a masker is configured, otherwise the
-  /// value unchanged. Masking never mutates the original structure.
-  dynamic _mask(dynamic data) => _masker?.mask(data) ?? data;
-
-  RequestMethod _resolveMethod(String method) =>
-      RequestMethod.values.firstWhere(
-        (e) => e.name == method.toUpperCase(),
-        orElse: () => RequestMethod.GET,
-      );
-
-  MapEntry<String, Map<String, dynamic>> _extractUrl(
-    RequestOptions requestOptions,
-  ) {
-    final splitUri = requestOptions.uri.toString().split('?');
-    final baseUrl = splitUri.first;
-    final builtInQuery = splitUri.length > 1 ? splitUri.last : null;
-    final buildInQueryParamsList = builtInQuery?.split('&').map((e) {
-      final split = e.split('=');
-      return MapEntry(split.first, split.length > 1 ? split.last : '');
-    }).toList();
-    final builtInQueryParams = buildInQueryParamsList == null
-        ? null
-        : Map.fromEntries(buildInQueryParamsList);
-    final queryParameters = {
-      ...?builtInQueryParams,
-      ...requestOptions.queryParameters,
-    };
-
-    return MapEntry(baseUrl, queryParameters);
+  CapturedRequest _capture(RequestOptions options) {
+    final (url, queryParameters) = _extractUrl(options);
+    return CapturedRequest(
+      method: options.method,
+      url: url,
+      query: options.uri.query,
+      queryParameters: queryParameters,
+      headers: options.headers,
+      body: options.data,
+      masker: _masker,
+    );
   }
 
-  RequestDetails _convertToRequestDetails(RequestOptions options) =>
-      RequestDetails(
-        requestMethod: _resolveMethod(options.method),
-        url: options.uri.toString(),
-        headers: options.headers,
-        queryParameters: options.queryParameters,
-        requestBody: options.data,
-        graphqlRequestVars: GraphQLHelper.extractVariables(options.data),
-        sentTime: DateTime.now(),
+  /// Changes only the parts named in [edits], so that everything else is sent
+  /// exactly as the app made it.
+  RequestOptions _edit(
+    RequestOptions options,
+    CapturedRequest edited,
+    Map<String, dynamic> edits,
+  ) {
+    final next = options.copyWith(method: edited.method);
+    if (edits.containsKey('url') || edits.containsKey('queryParameters')) {
+      next.path = edited.address;
+      next.queryParameters = {};
+    }
+    if (edits.containsKey('headers')) {
+      next.headers = {...?(edited.headers as Map<String, dynamic>?)};
+    }
+    if (edits.containsKey('requestBody')) next.data = edited.body;
+    return next;
+  }
+
+  /// Returns the request to send once the computer had the chance to change
+  /// it, or `null` when it did not ask to see this one.
+  Future<RequestOptions?> _pauseRequest(
+    LiveViewer viewer,
+    RequestOptions options,
+  ) async {
+    try {
+      final request = _capture(options);
+      final shown = request.show();
+      if (!viewer.pausesRequest(shown)) return null;
+      final edited = await viewer.pause(
+        isResponse: false,
+        shown: shown,
+        apply: (edits) => _edit(options, request.edited(shown, edits), edits),
       );
+      final next = edited ?? options;
+      if (edited != null) next.addLabels(['Edited']);
+      next.extra[_startTimeKey] = DateTime.now();
+      return next;
+    } catch (_) {
+      // Whatever goes wrong here, the app's own request has to go on.
+      return null;
+    }
+  }
+
+  /// Returns whether the computer had the chance to change [response].
+  Future<bool> _pauseResponse(LiveViewer viewer, Response response) async {
+    try {
+      return await _showResponse(viewer, response);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _showResponse(LiveViewer viewer, Response response) async {
+    final body = response.data;
+    if (body is! Map && body is! List && body is! String) return false;
+
+    final request = _capture(response.requestOptions);
+    final headers = response.headers.map;
+    final shown = request.show(
+      statusCode: response.statusCode ?? 0,
+      responseHeaders: headers,
+      responseBody: body,
+    );
+    if (!viewer.pausesResponse(shown)) return false;
+
+    final apply = await viewer.pause<void Function()>(
+      isResponse: true,
+      shown: shown,
+      apply: (edits) {
+        final statusCode = edits['statusCode'];
+        final hasHeaders = edits.containsKey('responseHeaders');
+        final hasBody = edits.containsKey('responseBody');
+        if (statusCode != null && statusCode is! int) {
+          throw const SendAgainException('The status must be a number.');
+        }
+        if (hasHeaders && edits['responseHeaders'] is! Map) {
+          throw const SendAgainException('The headers must be a JSON object.');
+        }
+        final newHeaders = hasHeaders
+            ? unmask(
+                real: headers,
+                shown: request.mask(headers),
+                edited: edits['responseHeaders'],
+                masker: _masker,
+              )
+            : null;
+        final newBody = hasBody
+            ? unmask(
+                real: body,
+                shown: shown.responseBody,
+                edited: edits['responseBody'],
+                masker: _masker,
+              )
+            : null;
+        return () {
+          response.requestOptions.addLabels(['Edited']);
+          if (statusCode != null) response.statusCode = statusCode as int;
+          if (hasHeaders) _replaceHeaders(response, newHeaders);
+          if (hasBody) response.data = newBody;
+        };
+      },
+    );
+    apply?.call();
+    return true;
+  }
+
+  void _replaceHeaders(Response response, dynamic headers) {
+    response.headers.clear();
+    if (headers is! Map) return;
+    headers.forEach((key, value) {
+      for (final item in value is List ? value : [value]) {
+        response.headers.add(key.toString(), item.toString());
+      }
+    });
+  }
+
+  /// The address without its query, and the parameters as the app gave them.
+  (String, Map<String, dynamic>) _extractUrl(RequestOptions options) {
+    // Without the parameters, only the query inside the path is left.
+    final path = options.copyWith(queryParameters: const {}).uri;
+    Map<String, dynamic> inPath;
+    try {
+      inPath = path.queryParametersAll.map(
+        (key, values) =>
+            MapEntry(key, values.length == 1 ? values.single : values),
+      );
+    } on FormatException {
+      // Not UTF-8.
+      inPath = Uri.splitQueryString(path.query, encoding: latin1);
+    }
+    return (
+      options.uri.toString().split('?').first,
+      {...inPath, ...options.queryParameters},
+    );
+  }
+
+  RequestDetails _convertToRequestDetails(RequestOptions options) {
+    final details = RequestDetails(
+      requestMethod: requestMethodOf(options.method),
+      url: options.uri.toString(),
+      headers: options.headers,
+      queryParameters: options.queryParameters,
+      requestBody: options.data,
+      graphqlRequestVars: GraphQLHelper.extractVariables(options.data),
+      sentTime: DateTime.now(),
+    );
+    // For the name of its method.
+    capturedExchanges[details] = CapturedExchange(_capture(options));
+    return details;
+  }
 
   RequestOptions _copyRequestToNewOptions(
     RequestOptions options,
-    RequestDetails requestDetails,
-  ) =>
-      options.copyWith(
-        method: requestDetails.requestMethod.name,
-        headers: requestDetails.headers,
-        queryParameters: requestDetails.queryParameters,
-        data: requestDetails.requestBody,
-        path: requestDetails.url,
-        extra: {...options.extra, _startTimeKey: DateTime.now()},
-      );
+    RequestDetails shown,
+    RequestDetails edited,
+  ) {
+    final isSameUrl = edited.url == shown.url;
+    return options.copyWith(
+      method: edited.requestMethod == shown.requestMethod
+          ? options.method
+          : edited.requestMethod.name,
+      headers: edited.headers,
+      queryParameters: isSameUrl ? edited.queryParameters : const {},
+      data: edited.requestBody,
+      path: isSameUrl ? options.path : _joinQuery(options, shown, edited),
+      extra: {...options.extra, _startTimeKey: DateTime.now()},
+    );
+  }
+
+  /// The Stopper shows the query twice: in the address and as parameters. This
+  /// is the edited address with each parameter once. Where the two differ, the
+  /// address is right, unless the parameters were edited too.
+  String _joinQuery(
+    RequestOptions options,
+    RequestDetails shown,
+    RequestDetails edited,
+  ) {
+    // Through [Uri], so that both sides are encoded the same way.
+    List<String> pairs(String query) => Uri(query: query)
+        .query
+        .split('&')
+        .where((pair) => pair.isNotEmpty)
+        .toList();
+    List<String> encoded(RequestDetails details) => pairs(
+          Transformer.urlEncodeQueryMap(
+            details.queryParameters as Map<String, dynamic>? ?? const {},
+            options.listFormat,
+          ),
+        );
+    String nameOf(String pair) => pair.split('=').first;
+
+    final before = encoded(shown);
+    final parameters = encoded(edited);
+    final editedNames = listEquals(before, parameters)
+        ? const <String>{}
+        : {...before, ...parameters}.map(nameOf).toSet();
+
+    final [address, ...query] = edited.url.split('?');
+    final inAddress = pairs(query.join('?'))
+        .where((pair) => !editedNames.contains(nameOf(pair)));
+    final addressNames = inAddress.map(nameOf).toSet();
+    final all = [
+      ...inAddress,
+      ...parameters.where((pair) => !addressNames.contains(nameOf(pair))),
+    ];
+    return all.isEmpty ? address : '$address?${all.join('&')}';
+  }
 }

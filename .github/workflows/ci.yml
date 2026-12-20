@@ -11,6 +11,9 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/requests_inspector_plus
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -20,12 +23,41 @@ jobs:
           cache: true
       - name: Test release automation
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+        working-directory: .
       - run: dart pub get --no-example
       - run: dart pub get --no-example
-        working-directory: example
+        working-directory: packages/requests_inspector_plus/example
       - run: flutter analyze --no-pub --no-fatal-infos
       - run: flutter test --no-pub
       - run: flutter analyze --no-pub
-        working-directory: example
+        working-directory: packages/requests_inspector_plus/example
       - run: flutter test --no-pub
-        working-directory: example
+        working-directory: packages/requests_inspector_plus/example
+
+  # The command and its page. Nothing here is tagged or published.
+  viewer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/requests_inspector_viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - run: dart pub get
+      - run: dart analyze --fatal-infos
+      - run: dart test
+      - name: Check that the command works without Flutter
+        run: '! dart pub deps --no-dev --style=list | grep -E "^ *- flutter"'
+      - run: flutter pub get
+        working-directory: apps/viewer
+      - run: flutter analyze --no-pub
+        working-directory: apps/viewer
+      - run: flutter test --no-pub
+        working-directory: apps/viewer
+      - run: dart tool/build_page.dart
+      - name: Check that the built page is part of the published files
+        run: dart pub publish --dry-run 2>&1 | tee /dev/stderr | grep -q main.dart.js

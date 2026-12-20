@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../requests_inspector_plus.dart';
 import '../helpers/inspector_helper.dart';
+import '../live_viewer/captured_request.dart';
 
 class RequestItemWidget extends StatelessWidget {
   const RequestItemWidget({
@@ -22,6 +23,7 @@ class RequestItemWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labels = capturedExchanges[_request]?.labels ?? const [];
     Widget child = ListTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4.0)),
       tileColor: InspectorHelper.specifyStatusCodeColor(_request.statusCode),
@@ -29,7 +31,7 @@ class RequestItemWidget extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           Text(
-            _request.requestMethod.name,
+            _request.methodName,
             style: const TextStyle(fontSize: 18.0, fontWeight: FontWeight.bold),
           ),
           Text(
@@ -44,7 +46,22 @@ class RequestItemWidget extends StatelessWidget {
         ],
       ),
       title: Text(_request.requestName),
-      subtitle: Text(_request.url),
+      subtitle: labels.isEmpty
+          ? Text(_request.url)
+          : Text.rich(
+              TextSpan(
+                text: _request.url,
+                children: [
+                  TextSpan(
+                    text: '\n${labels.join(', ')}',
+                    style: const TextStyle(
+                      color: Color(0xFF6A1B6A),
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
       trailing: Text(
         _request.statusCode?.toString() ?? 'Err',
         style: const TextStyle(fontSize: 16.0, fontWeight: FontWeight.bold),

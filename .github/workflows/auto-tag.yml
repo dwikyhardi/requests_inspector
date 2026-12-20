@@ -41,5 +41,6 @@ jobs:
           channel: stable
           cache: true
       - run: dart pub get --no-example
+        working-directory: packages/requests_inspector_plus
       - name: Dry-run and tag an unpublished version
         run: python3 .github/scripts/auto_tag.py

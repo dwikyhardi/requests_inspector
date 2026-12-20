@@ -1,14 +1,21 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:requests_inspector_plus/src/shared_widgets/inspector.dart';
+
 import '../requests_inspector_plus.dart';
+import 'live_viewer/live_viewer_panel.dart';
 
 ///You can show the Inspector by **Shaking** your phone.
 class RequestsInspector extends StatelessWidget {
   /// Pass your `navigatorKey` of your MaterialApp to enable Request & Response `Stopper` Dialogs.
   /// And if you don't want to use it, you can pass it as `null`.
+  ///
+  /// [liveViewer] lets a person connect the app to a computer that runs
+  /// `requests_inspector_viewer`. Nothing is sent until they do. It is `false`
+  /// in release builds; pass `true` to offer it in a release build for testers.
   const RequestsInspector({
     super.key,
     bool enabled = true,
@@ -19,6 +26,7 @@ class RequestsInspector extends StatelessWidget {
     GlobalKey<NavigatorState>? navigatorKey,
     bool defaultExpandChildren = true,
     bool defaultIsDarkMode = true,
+    bool liveViewer = !kReleaseMode,
   })  : _enabled = enabled,
         _hideInspectorBanner = hideInspectorBanner,
         _showInspectorOn = showInspectorOn,
@@ -26,7 +34,8 @@ class RequestsInspector extends StatelessWidget {
         _navigatorKey = navigatorKey,
         _defaultTreeViewEnabled = defaultTreeViewEnabled,
         _defaultExpandChildren = defaultExpandChildren,
-        _defaultIsDarkMode = defaultIsDarkMode;
+        _defaultIsDarkMode = defaultIsDarkMode,
+        _liveViewer = liveViewer;
 
   final bool _enabled;
   final bool _hideInspectorBanner;
@@ -35,6 +44,7 @@ class RequestsInspector extends StatelessWidget {
   final bool _defaultTreeViewEnabled;
   final bool _defaultExpandChildren;
   final bool _defaultIsDarkMode;
+  final bool _liveViewer;
   final GlobalKey<NavigatorState>? _navigatorKey;
 
   @override
@@ -47,6 +57,7 @@ class RequestsInspector extends StatelessWidget {
               defaultTreeViewEnabled: _defaultTreeViewEnabled,
               defaultExpandChildren: _defaultExpandChildren,
               defaultIsDarkMode: _defaultIsDarkMode,
+              liveViewer: _liveViewer,
               onStoppingRequest: (requestDetails) => _showRequestEditorDialog(
                 context,
                 requestDetails: requestDetails,
@@ -56,7 +67,7 @@ class RequestsInspector extends StatelessWidget {
                 context,
                 responseDetails: responseDetails,
               ),
-            ),
+            )..listenForLinks(),
             lazy: false,
             builder: (context, _) {
               return ValueListenableBuilder<int>(
@@ -71,7 +82,13 @@ class RequestsInspector extends StatelessWidget {
                       child: IndexedStack(
                         index: currentPage,
                         children: [
-                          _child,
+                          if (_liveViewer && !kIsWeb)
+                            Stack(
+                              fit: StackFit.passthrough,
+                              children: [_child, const LiveViewerChip()],
+                            )
+                          else
+                            _child,
                           Inspector(navigatorKey: _navigatorKey),
                         ],
                       ),

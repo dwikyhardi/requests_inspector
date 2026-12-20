@@ -1,9 +1,9 @@
-import 'dart:convert'; // for jsonEncode and Uri.encodeQueryComponent
-
 import 'package:dio/dio.dart';
 
 import 'request_details.dart';
-import 'enums/requests_methods.dart'; // for File
+import 'helpers/graphql_helper.dart';
+import 'live_viewer/captured_request.dart';
+import 'live_viewer/wire.dart';
 
 class CurlCommandGenerator {
   final RequestDetails details;
@@ -11,16 +11,13 @@ class CurlCommandGenerator {
   CurlCommandGenerator(this.details);
 
   String generate() {
-    StringBuffer curlCommand = StringBuffer("curl -X ");
+    StringBuffer curlCommand = StringBuffer("curl ");
 
     // Adding Method Type
     _addMethodType(curlCommand);
 
     // Adding URL
     _addURL(curlCommand);
-
-    // Adding Query Parameters
-    _addQueryParameters(curlCommand);
 
     // Adding Headers
     _addHeaders(curlCommand);
@@ -35,67 +32,53 @@ class CurlCommandGenerator {
   }
 
   void _addMethodType(StringBuffer curlCommand) {
-    switch (details.requestMethod) {
-      case RequestMethod.GET:
-        curlCommand.write("GET ");
-        break;
-      case RequestMethod.POST:
-        curlCommand.write("POST ");
-        break;
-      case RequestMethod.PATCH:
-        curlCommand.write("PATCH ");
-        break;
-      case RequestMethod.PUT:
-        curlCommand.write("PUT ");
-        break;
-      case RequestMethod.DELETE:
-        curlCommand.write("DELETE ");
-        break;
-      default:
-        throw Exception("Invalid Request Method");
+    final method = details.methodName;
+    if (method == 'WS') throw Exception("Invalid Request Method");
+    if (method == 'HEAD' && details.requestBody == null) {
+      // With -X HEAD, curl waits for a body that never comes.
+      curlCommand.write('--head ');
+    } else {
+      final isPlain = RegExp(r'^[A-Z]+$').hasMatch(method);
+      curlCommand.write('-X ${isPlain ? method : _quote(method)} ');
     }
   }
 
   void _addURL(StringBuffer curlCommand) {
-    curlCommand.write('"${details.url}');
+    curlCommand.write(_quote('${details.url}${_queryParameters()}'));
+    curlCommand.write(' ');
   }
 
   void _addHeaders(StringBuffer curlCommand) {
     if (details.headers != null) {
       details.headers.forEach((key, value) {
         if (key == 'content-length') return;
-        curlCommand.write('-H "$key: $value" ');
+        final text = value is List ? value.join(', ') : value;
+        curlCommand.write('-H ${_quote('$key: $text')} ');
       });
     }
   }
 
-  void _addQueryParameters(StringBuffer curlCommand) {
-    if (details.queryParameters != null && details.queryParameters.isNotEmpty) {
-      StringBuffer paramString = StringBuffer("?");
-      details.queryParameters.forEach((key, value) {
-        paramString.write(
-          "${Uri.encodeQueryComponent(key)}=${Uri.encodeQueryComponent(value.toString())}&",
-        );
-      });
-      String paramStringFinal = paramString.toString();
-      paramStringFinal = paramStringFinal.substring(
-        0,
-        paramStringFinal.length - 1,
-      ); // remove last &
-      curlCommand.write(paramStringFinal);
-    }
+  /// Captured values come from outside, so a quote in them may not end the
+  /// argument and start a command in the terminal.
+  String _quote(String text) => "'${text.replaceAll("'", r"'\''")}'";
 
-    curlCommand.write('" ');
+  String _queryParameters() {
+    final query = encodeQuery(details.queryParameters);
+    if (query.isEmpty) return '';
+    return '${details.url.contains('?') ? '&' : '?'}$query';
   }
 
   void _addRequestBody(StringBuffer curlCommand) {
     if (details.requestBody != null) {
-      String contentType = details.headers?['content-type'] ??
-          details.headers?['Content-Type'] ??
-          '';
-      if (contentType.contains('application/x-www-form-urlencoded')) {
+      final contentType =
+          '${details.headers?['content-type'] ?? details.headers?['Content-Type'] ?? ''}';
+      final body = details.requestBody;
+      if (body is String) {
+        curlCommand.write('--data-raw ${_quote(_textBody(body))} ');
+      } else if (contentType.contains('application/x-www-form-urlencoded') &&
+          body is Map) {
         StringBuffer bodyBuffer = StringBuffer();
-        (details.requestBody as Map).forEach((key, value) {
+        body.forEach((key, value) {
           bodyBuffer.write(
             "${Uri.encodeQueryComponent(key)}=${Uri.encodeQueryComponent(value.toString())}&",
           );
@@ -103,25 +86,36 @@ class CurlCommandGenerator {
         String bodyString = bodyBuffer.toString();
         bodyString = bodyString.substring(
           0,
-          bodyString.length - 1,
+          bodyString.isEmpty ? 0 : bodyString.length - 1,
         ); // Remove last &
-        curlCommand.write("-d '$bodyString' ");
-      } else if (contentType.contains('multipart/form-data')) {
-        if (details.requestBody is FormData) {
-          FormData formData = details.requestBody as FormData;
-          for (var mapEntry in formData.fields) {
-            curlCommand.write("-F '${mapEntry.key}=${mapEntry.value}' ");
-          }
+        curlCommand.write('--data-raw ${_quote(bodyString)} ');
+      } else if (body is FormData) {
+        for (var mapEntry in body.fields) {
+          // Not -F: it would read a file when the value starts with @ or <.
+          curlCommand.write(
+            '--form-string ${_quote('${mapEntry.key}=${mapEntry.value}')} ',
+          );
+        }
 
-          for (var file in formData.files) {
-            String fileName = file.value.filename ?? 'file';
-            curlCommand.write("-F '${file.key}=@$fileName' ");
-          }
+        for (var file in body.files) {
+          String fileName = file.value.filename ?? 'file';
+          curlCommand.write('-F ${_quote('${file.key}=@$fileName')} ');
         }
       } else {
-        curlCommand.write("-d '${jsonEncode(details.requestBody)}' ");
+        curlCommand.write('--data-raw ${_quote(encodeWire(body))} ');
       }
     }
+  }
+
+  /// The GraphQL link shows only the document, but a server needs JSON.
+  String _textBody(String body) {
+    final graphql = GraphQLHelper.parse(body);
+    if (graphql == null || body.trimLeft().startsWith('{')) return body;
+    return encodeWire({
+      'operationName': graphql.operationName,
+      'variables': details.graphqlRequestVars ?? {},
+      'query': graphql.query,
+    });
   }
 
   void _addAdditionalOptions(StringBuffer curlCommand) {

@@ -1,14 +1,19 @@
 import subprocess
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
 import auto_tag
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 class AutoTagTest(unittest.TestCase):
     def setUp(self):
-        self.pubspec = patch.object(auto_tag.Path, "read_text", return_value="version: 1.2.3\n").start()
+        self.pubspec = patch.object(
+            auto_tag.Path, "read_text", autospec=True, return_value="version: 1.2.3\n"
+        ).start()
         self.run = patch.object(auto_tag.subprocess, "run").start()
         self.run.return_value.returncode = 1
         self.output = patch.object(auto_tag.subprocess, "check_output").start()
@@ -28,6 +33,13 @@ class AutoTagTest(unittest.TestCase):
             ["git", "tag", "requests_inspector_plus-v1.2.3"],
             ["git", "push", "origin", "refs/tags/requests_inspector_plus-v1.2.3"],
         ])
+
+    def test_package_folder_is_read_and_validated(self):
+        auto_tag.main()
+        folder = Path("packages/requests_inspector_plus")
+        self.pubspec.assert_called_once_with(folder / "pubspec.yaml")
+        self.assertEqual(self.run.call_args_list[1].kwargs["cwd"], folder)
+        self.assertTrue((ROOT / folder / "pubspec.yaml").is_file())
 
     def test_already_published_version_is_skipped(self):
         self.request.side_effect = None

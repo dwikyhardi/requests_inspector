@@ -1,5 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:requests_inspector_plus/src/shake.dart';
 import 'package:requests_inspector_plus/src/stopper_filter.dart';
@@ -9,15 +12,19 @@ import '../requests_inspector_plus.dart';
 import 'curl_command_generator.dart';
 import 'har_generator.dart';
 import 'json_pretty_converter.dart';
+import 'live_viewer/captured_request.dart';
+import 'live_viewer/rules.dart';
 import 'helpers/request_search_scanner.dart';
 import 'enums/share_type_enum.dart';
 import 'requests_filter.dart';
 
 typedef StoppingRequestCallback = Future<RequestDetails?> Function(
-    RequestDetails requestDetails);
+  RequestDetails requestDetails,
+);
 
 typedef StoppingResponseCallback = Future<ResponseDetails?> Function(
-    ResponseDetails responseDetails);
+  ResponseDetails responseDetails,
+);
 
 ///Singleton
 class InspectorController extends ChangeNotifier {
@@ -29,6 +36,7 @@ class InspectorController extends ChangeNotifier {
     bool defaultTreeViewEnabled = true,
     bool defaultExpandChildren = true,
     bool defaultIsDarkMode = true,
+    bool liveViewer = !kReleaseMode,
   }) =>
       _singleton ??= InspectorController._internal(
         enabled: enabled,
@@ -38,6 +46,7 @@ class InspectorController extends ChangeNotifier {
         defaultTreeViewEnabled: defaultTreeViewEnabled,
         defaultExpandChildren: defaultExpandChildren,
         defaultIsDarkMode: defaultIsDarkMode,
+        liveViewer: liveViewer,
       );
 
   InspectorController._internal({
@@ -48,12 +57,14 @@ class InspectorController extends ChangeNotifier {
     required bool defaultTreeViewEnabled,
     required bool defaultExpandChildren,
     required bool defaultIsDarkMode,
+    required bool liveViewer,
   })  : _enabled = enabled,
         _showInspectorOn = showInspectorOn,
         _onStoppingRequest = onStoppingRequest,
         _isTreeView = defaultTreeViewEnabled,
         _expandChildren = defaultExpandChildren,
         _isDarkMode = defaultIsDarkMode,
+        _isLiveViewerAllowed = enabled && liveViewer,
         _onStoppingResponse = onStoppingResponse {
     if (_enabled && _allowShaking) {
       _shakeDetector = ShakeDetector.autoStart(
@@ -66,12 +77,43 @@ class InspectorController extends ChangeNotifier {
   static InspectorController? _singleton;
 
   late final bool _enabled;
+  final bool _isLiveViewerAllowed;
   late final ShowInspectorOn _showInspectorOn;
-  late final ShakeDetector _shakeDetector;
+  ShakeDetector? _shakeDetector;
   StoppingRequestCallback? _onStoppingRequest;
   StoppingResponseCallback? _onStoppingResponse;
 
-  final _dio = Dio(BaseOptions(validateStatus: (_) => true));
+  late final _dio = Dio(BaseOptions(validateStatus: (_) => true))
+    ..interceptors.add(SendAgainRules(() => liveViewer.activeRules));
+
+  /// Shows this traffic on a computer that runs `requests_inspector_viewer`.
+  /// Off until the person connects.
+  late final LiveViewer liveViewer = LiveViewer(
+    isAllowed: _isLiveViewerAllowed,
+    onSentAgain: addNewRequest,
+    // Only a phone gives each app its own temporary folder.
+    pairingFile: !kIsWeb && (Platform.isAndroid || Platform.isIOS)
+        ? File('${Directory.systemTemp.path}/requests_inspector_viewer.json')
+        : null,
+  );
+
+  _LinkObserver? _linkObserver;
+
+  /// Opens [showLiveViewer] when the system gives the app a link of the viewer.
+  /// Called before the app is built, so that its navigation does not get it.
+  @internal
+  void listenForLinks() {
+    if (!_isLiveViewerAllowed || _linkObserver != null) return;
+    final binding = WidgetsBinding.instance;
+    binding.addObserver(_linkObserver = _LinkObserver());
+    final initial = Uri.tryParse(binding.platformDispatcher.defaultRouteName);
+    if (initial?.scheme == LiveViewer.linkScheme) {
+      showLiveViewer(link: '$initial');
+    }
+  }
+
+  /// The link given to [showLiveViewer], until the screen has used it.
+  String? liveViewerLink;
 
   /// Drives which page is shown by the host's [IndexedStack]:
   /// 0 = the wrapped app, 1 = the inspector.
@@ -175,13 +217,15 @@ class InspectorController extends ChangeNotifier {
     Iterable<RequestDetails> list = [..._requestsList];
 
     if (_filterRequestMethod != null) {
-      list =
-          list.where(RequestMethodFilter(_filterRequestMethod!).requestFilter);
+      list = list.where(
+        RequestMethodFilter(_filterRequestMethod!).requestFilter,
+      );
     }
 
     if (_filterStatusCode != null) {
-      list =
-          list.where(RequestStatusCodeFilter(_filterStatusCode!).requestFilter);
+      list = list.where(
+        RequestStatusCodeFilter(_filterStatusCode!).requestFilter,
+      );
     }
 
     if (_searchUrlQuery.trim().isNotEmpty) {
@@ -317,9 +361,25 @@ class InspectorController extends ChangeNotifier {
 
   void hideInspector() => currentPage.value = 0;
 
+  /// Opens the screen that connects to a computer.
+  ///
+  /// Pass the [link] of the viewer's QR code to fill in the address and the
+  /// code. The person still has to confirm, so this is safe for a deep link.
+  void showLiveViewer({String? link}) {
+    if (!_isLiveViewerAllowed) return;
+    liveViewerLink = link;
+    _selectedTab = liveViewerTab;
+    notifyListeners();
+    showInspector();
+  }
+
+  /// The value of [selectedTab] for the live viewer.
+  static const liveViewerTab = 2;
+
   void addNewRequest(RequestDetails request) {
     if (!_enabled) return;
     _requestsList.insert(0, request);
+    liveViewer.capture(request);
     notifyListeners();
   }
 
@@ -333,25 +393,11 @@ class InspectorController extends ChangeNotifier {
   Future<void> runAgain() async {
     if (_selectedRequest == null) return;
 
-    var currentRequest = _selectedRequest!;
-    final sentTime = DateTime.now();
-    final response = await _dio.request(
-      currentRequest.url,
-      queryParameters: currentRequest.queryParameters,
-      data: currentRequest.requestBody,
-      options: Options(
-        method: currentRequest.requestMethod.name,
-        headers: currentRequest.headers,
-      ),
-    );
+    final currentRequest = _selectedRequest!;
+    final result = await sendAgain(_dio, currentRequest);
     if (currentRequest != _selectedRequest) return;
 
-    _selectedRequest = currentRequest.copyWith(
-      responseBody: response.data,
-      statusCode: response.statusCode,
-      sentTime: sentTime,
-      receivedTime: DateTime.now(),
-    );
+    _selectedRequest = result;
 
     notifyListeners();
   }
@@ -365,8 +411,7 @@ class InspectorController extends ChangeNotifier {
       final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
       requestShareContent = curlCommandGenerator.generate();
     } else if (shareType == ShareType.NormalLog) {
-      final requestMap = _selectedRequest!.toMap();
-      requestShareContent = _formatMap(requestMap);
+      requestShareContent = _normalLog(_selectedRequest!);
     } else if (shareType == ShareType.Har) {
       final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
       final curlContent = curlCommandGenerator.generate();
@@ -393,34 +438,44 @@ class InspectorController extends ChangeNotifier {
       );
 
       SharePlus.instance.share(
-          ShareParams(files: [file], sharePositionOrigin: sharePositionOrigin));
+        ShareParams(files: [file], sharePositionOrigin: sharePositionOrigin),
+      );
       return;
     } else {
       final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
       final curlContent = curlCommandGenerator.generate();
 
-      final requestMap = _selectedRequest!.toMap();
-      final normalLogContent = _formatMap(requestMap);
+      final normalLogContent = _normalLog(_selectedRequest!);
 
       requestShareContent =
           '================[cURL Command]=================\n$curlContent\n\n==================[Normal Log]===================\n$normalLogContent';
     }
 
-    SharePlus.instance.share(ShareParams(
-      text: requestShareContent,
-      sharePositionOrigin: sharePositionOrigin,
-    ));
+    SharePlus.instance.share(
+      ShareParams(
+        text: requestShareContent,
+        sharePositionOrigin: sharePositionOrigin,
+      ),
+    );
   }
 
   @override
   void dispose() {
-    if (_allowShaking) _shakeDetector.stopListening();
+    _shakeDetector?.stopListening();
+    if (_linkObserver case final observer?) {
+      WidgetsBinding.instance.removeObserver(observer);
+    }
+    liveViewer.dispose();
     _singleton = null;
     currentPage.dispose();
     super.dispose();
   }
 
-  String _formatMap(Map<String, dynamic> requestMap) {
+  String _normalLog(RequestDetails request) {
+    final requestMap = {
+      ...request.toMap(),
+      'requestMethod': request.methodName,
+    };
     final converter = JsonPrettyConverter();
     final listOfContent = [
       for (final entry in requestMap.entries) ...[
@@ -441,11 +496,12 @@ class InspectorController extends ChangeNotifier {
   Future<ResponseDetails?> editResponse(ResponseDetails responseDetails) {
     if (!_enabled || _onStoppingResponse == null) return Future.value(null);
 
-    if (!['Map', 'String', 'List'].any((e) => responseDetails
-        .responseBody.runtimeType
-        .toString()
-        .replaceFirst('_', '')
-        .startsWith(e))) return Future.value(null);
+    if (!['Map', 'String', 'List'].any(
+      (e) => responseDetails.responseBody.runtimeType
+          .toString()
+          .replaceFirst('_', '')
+          .startsWith(e),
+    )) return Future.value(null);
 
     return _onStoppingResponse!(responseDetails);
   }
@@ -520,5 +576,14 @@ class InspectorController extends ChangeNotifier {
   void toggleExpandChildren() {
     _expandChildren = !_expandChildren;
     notifyListeners();
+  }
+}
+
+class _LinkObserver with WidgetsBindingObserver {
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation information) async {
+    if (information.uri.scheme != LiveViewer.linkScheme) return false;
+    InspectorController().showLiveViewer(link: '${information.uri}');
+    return true;
   }
 }

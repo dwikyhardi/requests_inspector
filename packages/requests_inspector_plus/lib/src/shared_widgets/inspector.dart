@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,8 +8,10 @@ import 'package:requests_inspector_plus/src/shared_widgets/request_details_page.
 import 'package:requests_inspector_plus/src/shared_widgets/request_item.dart';
 import 'package:requests_inspector_plus/src/shared_widgets/run_again_widget.dart';
 import 'package:requests_inspector_plus/src/stopper_filters_dialog.dart';
+
 import '../../requests_inspector_plus.dart';
 import '../enums/share_type_enum.dart';
+import '../live_viewer/live_viewer_panel.dart';
 
 class Inspector extends StatelessWidget {
   const Inspector({super.key, GlobalKey<NavigatorState>? navigatorKey})
@@ -82,26 +85,25 @@ class Inspector extends StatelessWidget {
                   icon: const Icon(Icons.search),
                   tooltip: 'Search',
                 ),
-              selectedTab == 0
-                  ? TextButton(
-                      onPressed: () => _showAreYouSureDialog(
-                        context,
-                        onYes: InspectorController().clearAllRequests,
-                      ),
-                      child: Text(
-                        'Clear All',
-                        style: TextStyle(
-                          color: isDarkMode ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                    )
-                  : RunAgainButton(
-                      key: ValueKey(
-                        InspectorController().selectedRequest.hashCode,
-                      ),
-                      onTap: InspectorController().runAgain,
-                      isDarkMode: isDarkMode,
+              if (selectedTab == 0)
+                TextButton(
+                  onPressed: () => _showAreYouSureDialog(
+                    context,
+                    onYes: InspectorController().clearAllRequests,
+                  ),
+                  child: Text(
+                    'Clear All',
+                    style: TextStyle(
+                      color: isDarkMode ? Colors.white : Colors.black87,
                     ),
+                  ),
+                ),
+              if (selectedTab == 1)
+                RunAgainButton(
+                  key: ValueKey(InspectorController().selectedRequest.hashCode),
+                  onTap: InspectorController().runAgain,
+                  isDarkMode: isDarkMode,
+                ),
             ],
           );
         },
@@ -117,6 +119,11 @@ class Inspector extends StatelessWidget {
         color: isDarkMode ? Colors.white : Colors.black87,
       ),
       itemBuilder: (context) => [
+        if (InspectorController().liveViewer.isAllowed && !kIsWeb)
+          PopupMenuItem(
+            onTap: InspectorController().showLiveViewer,
+            child: const Text('Show on a computer'),
+          ),
         // Dark Mode Toggle
         PopupMenuItem(
           padding: EdgeInsets.zero,
@@ -298,6 +305,29 @@ class Inspector extends StatelessWidget {
   }
 
   Widget _buildTabBar({required int selectedTab, required bool isDarkMode}) {
+    final viewer = InspectorController().liveViewer;
+    return ListenableBuilder(
+      listenable: viewer,
+      builder: (context, _) => _buildTabs(
+        selectedTab: selectedTab,
+        isDarkMode: isDarkMode,
+        showLiveViewer: selectedTab == InspectorController.liveViewerTab ||
+            viewer.status != LiveViewerStatus.off,
+        liveViewerTitle: switch (viewer.status) {
+          LiveViewerStatus.connected => 'Computer (connected)',
+          LiveViewerStatus.reconnecting => 'Computer (offline)',
+          _ => 'Computer',
+        },
+      ),
+    );
+  }
+
+  Widget _buildTabs({
+    required int selectedTab,
+    required bool isDarkMode,
+    required bool showLiveViewer,
+    required String liveViewerTitle,
+  }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -315,6 +345,15 @@ class Inspector extends StatelessWidget {
           isLeft: false,
           onTap: () => InspectorController().selectedTab = 1,
         ),
+        if (showLiveViewer)
+          _buildTabItem(
+            title: liveViewerTitle,
+            isDarkMode: isDarkMode,
+            isSelected: selectedTab == InspectorController.liveViewerTab,
+            isLeft: false,
+            onTap: () => InspectorController().selectedTab =
+                InspectorController.liveViewerTab,
+          ),
       ],
     );
   }
@@ -355,9 +394,13 @@ class Inspector extends StatelessWidget {
     required int selectedTab,
     required bool isDarkMode,
   }) {
-    return selectedTab == 0
-        ? _buildAllRequests(isDarkMode: isDarkMode)
-        : [const RequestDetailsPage()];
+    return switch (selectedTab) {
+      0 => _buildAllRequests(isDarkMode: isDarkMode),
+      InspectorController.liveViewerTab => [
+          Expanded(child: LiveViewerPanel(isDarkMode: isDarkMode)),
+        ],
+      _ => [const RequestDetailsPage()],
+    };
   }
 
   Iterable<Widget> _buildAllRequests({required bool isDarkMode}) {
@@ -436,11 +479,7 @@ class Inspector extends StatelessWidget {
   }
 
   bool _isHttp(RequestDetails selectedRequest) {
-    return selectedRequest.requestMethod == RequestMethod.GET ||
-        selectedRequest.requestMethod == RequestMethod.POST ||
-        selectedRequest.requestMethod == RequestMethod.PUT ||
-        selectedRequest.requestMethod == RequestMethod.PATCH ||
-        selectedRequest.requestMethod == RequestMethod.DELETE;
+    return selectedRequest.requestMethod != RequestMethod.WS;
   }
 
   Future<ShareType?> _showDialogShareType(BuildContext context) {
@@ -499,10 +538,11 @@ class Inspector extends StatelessWidget {
         builder: (context, requests, _) => requests.isEmpty
             ? Center(
                 child: Text(
-                InspectorController().areAnyFiltersApplied
-                    ? 'No requests can be found with applied filters'
-                    : 'No requests added yet',
-              ))
+                  InspectorController().areAnyFiltersApplied
+                      ? 'No requests can be found with applied filters'
+                      : 'No requests added yet',
+                ),
+              )
             : Selector<InspectorController, RequestDetails?>(
                 selector: (_, controller) => controller.selectedRequest,
                 builder: (context, selectedRequest, _) => ListView.separated(
@@ -571,8 +611,9 @@ class _SearchField extends StatefulWidget {
 }
 
 class __SearchFieldState extends State<_SearchField> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.searchQuery);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.searchQuery,
+  );
 
   @override
   void didUpdateWidget(covariant _SearchField oldWidget) {

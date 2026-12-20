@@ -11,6 +11,7 @@ import '../helpers/inspector_helper.dart';
 import '../helpers/request_search_scanner.dart';
 import '../helpers/search_helper.dart';
 import '../json_tree_view_widget.dart';
+import '../live_viewer/captured_request.dart';
 import 'highlighted_text.dart';
 import 'search_widget.dart';
 
@@ -139,9 +140,10 @@ class RequestDetailsPage extends StatelessWidget {
                       ? request.url
                       : graphqlInfo.operationName),
                   titleWidget: _buildRequestNameAndStatus(
-                    method: request.requestMethod,
+                    method: request.methodName,
                     requestName: request.requestName,
                     statusCode: request.statusCode,
+                    labels: capturedExchanges[request]?.labels ?? const [],
                   ),
                   forceExpanded: timeAndUrlHasMatches,
                   children: [
@@ -526,15 +528,16 @@ class RequestDetailsPage extends StatelessWidget {
   }
 
   Widget _buildRequestNameAndStatus({
-    required RequestMethod method,
+    required String method,
     required String requestName,
     required int? statusCode,
+    required List<String> labels,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '${method.name} - $requestName',
+          '$method - $requestName',
           style: const TextStyle(fontSize: 18.0, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 4.0),
@@ -546,6 +549,11 @@ class RequestDetailsPage extends StatelessWidget {
             fontWeight: FontWeight.w500,
           ),
         ),
+        if (labels.isNotEmpty)
+          Text(
+            'Changed: ${labels.join(', ')}',
+            style: const TextStyle(fontSize: 14.0, fontWeight: FontWeight.bold),
+          ),
       ],
     );
   }

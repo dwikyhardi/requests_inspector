@@ -2,7 +2,7 @@ name: requests_inspector_plus
 description: Flutter REST API and GraphQL request logger with capture control, sensitive-data masking, operation labels, and a shake-to-open inspector.
 version: 1.1.0
 homepage: https://github.com/dwikyhardi/requests_inspector
-repository: https://github.com/dwikyhardi/requests_inspector
+repository: https://github.com/dwikyhardi/requests_inspector/tree/main/packages/requests_inspector_plus
 # we can add screenshots here using screenshots key
 # please check this link https://dart.dev/tools/pub/pubspec#screenshots
 
@@ -13,6 +13,7 @@ environment:
 dependencies:
   collection: ^1.19.1
   connectivity_plus: ^7.1.1
+  crypto: ^3.0.6
   cupertino_ui: ^1.1.7
   dio: ^5.8.0+1
   flutter:
@@ -20,6 +21,7 @@ dependencies:
   gql: ^1.0.0+1
   graphql: ^5.2.4
   graphql_flutter: ^5.3.0
+  http: ^1.0.0
   material_ui: ^1.11.1
   provider: ^6.1.5+1
   sensors_plus: ^7.0.0
@@ -29,4 +31,3 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
-  http: any

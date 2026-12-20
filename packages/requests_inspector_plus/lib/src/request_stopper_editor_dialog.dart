@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:requests_inspector_plus/src/json_pretty_converter.dart';
 
 import '../requests_inspector_plus.dart';
+import 'live_viewer/captured_request.dart';
 import 'shared_widgets/inspector_dialog_text_field.dart';
 
 class RequestStopperEditorDialog extends StatefulWidget {
@@ -108,7 +109,14 @@ class _RequestStopperEditorDialogState
                   }),
                   items: RequestMethod.values
                       .map(
-                        (e) => DropdownMenuItem(value: e, child: Text(e.name)),
+                        (e) => DropdownMenuItem(
+                          value: e,
+                          child: Text(
+                            e == widget._requestDetails?.requestMethod
+                                ? widget._requestDetails!.methodName
+                                : e.name,
+                          ),
+                        ),
                       )
                       .toList(),
                 ),

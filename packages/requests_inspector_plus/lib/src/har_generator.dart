@@ -3,85 +3,116 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../requests_inspector_plus.dart';
+import 'live_viewer/captured_request.dart';
 
 class HarGenerator {
   const HarGenerator();
 
-  String generate({
-    required RequestDetails request,
-    String? curlCommand,
+  String generate({required RequestDetails request, String? curlCommand}) {
+    final durationMs = _durationMs(request);
+    return _encode(
+      pages: [
+        {
+          'startedDateTime': request.sentTime.toUtc().toIso8601String(),
+          'id': request.id,
+          'title': request.requestName,
+          'pageTimings': {'onLoad': durationMs},
+        },
+      ],
+      entries: [
+        {'pageref': request.id, ..._entry(request, curlCommand)},
+      ],
+    );
+  }
+
+  /// One HAR file with all [requests], including the headers of the responses.
+  String generateAll(Iterable<RequestDetails> requests) => _encode(
+        pages: const [],
+        entries: [
+          for (final request in requests)
+            _entry(
+              request,
+              null,
+              responseHeaders: capturedExchanges[request]?.responseHeaders,
+            ),
+        ],
+      );
+
+  // We keep only start time in top-level page; end time is implied by timings
+  int _durationMs(RequestDetails request) => (request.receivedTime == null)
+      ? 0
+      : request.receivedTime!
+          .difference(request.sentTime)
+          .inMilliseconds
+          .clamp(0, 0x7fffffff);
+
+  String _encode({
+    required List<Map<String, dynamic>> pages,
+    required List<Map<String, dynamic>> entries,
   }) {
-    final startedDateTime = request.sentTime.toUtc().toIso8601String();
-    // We keep only start time in top-level page; end time is implied by timings
-    final durationMs = (request.receivedTime == null)
-        ? 0
-        : request.receivedTime!
-            .difference(request.sentTime)
-            .inMilliseconds
-            .clamp(0, 1 << 31);
-
-    final requestHeaders = _normalizeHeadersMap(request.headers);
-    final queryString = _normalizeQueryParams(request.queryParameters);
-    final postData = _buildPostData(request);
-
     final Map<String, dynamic> har = {
       'log': {
         'version': '1.2',
-        'creator': {
-          'name': 'requests_inspector',
-          'version': '5.1.1',
-        },
-        'pages': [
-          {
-            'startedDateTime': startedDateTime,
-            'id': request.id,
-            'title': request.requestName,
-            'pageTimings': {
-              'onLoad': durationMs,
-            },
-          }
-        ],
-        'entries': [
-          {
-            'pageref': request.id,
-            'startedDateTime': startedDateTime,
-            'time': durationMs,
-            'request': {
-              'method': request.requestMethod.name,
-              'url': _composeUrl(request.url, queryString),
-              'httpVersion': 'HTTP/1.1',
-              'cookies': [],
-              'headers': requestHeaders,
-              'queryString': queryString,
-              'postData': postData,
-              'headersSize': -1,
-              'bodySize': _bodySize(postData),
-            },
-            'response': {
-              'status': request.statusCode ?? 0,
-              'statusText': '',
-              'httpVersion': 'HTTP/1.1',
-              'cookies': [],
-              'headers': [],
-              'content': _buildResponseContent(request.responseBody),
-              'redirectURL': '',
-              'headersSize': -1,
-              'bodySize': -1,
-            },
-            'cache': {},
-            'timings': {
-              'send': 0,
-              'wait': durationMs,
-              'receive': 0,
-            },
-            if (curlCommand != null && curlCommand.isNotEmpty)
-              'comment': 'cURL: $curlCommand',
-          }
-        ],
-      }
+        'creator': {'name': 'requests_inspector', 'version': '5.1.1'},
+        'pages': pages,
+        'entries': entries,
+      },
     };
 
     return const JsonEncoder.withIndent('  ').convert(har);
+  }
+
+  Map<String, dynamic> _entry(
+    RequestDetails request,
+    String? curlCommand, {
+    dynamic responseHeaders,
+  }) {
+    final labels = capturedExchanges[request]?.labels ?? const [];
+    final comment = [
+      // Nobody may mistake these for real traffic.
+      if (labels.isNotEmpty)
+        'Changed by requests_inspector: ${labels.join(', ')}',
+      if (curlCommand != null && curlCommand.isNotEmpty) 'cURL: $curlCommand',
+    ].join('\n');
+    final durationMs = _durationMs(request);
+    final queryString = _normalizeQueryParams(request.queryParameters);
+    final postData = _buildPostData(request);
+    return {
+      'startedDateTime': request.sentTime.toUtc().toIso8601String(),
+      'time': durationMs,
+      'request': {
+        'method': request.methodName,
+        'url': _composeUrl(request.url, queryString),
+        'httpVersion': 'HTTP/1.1',
+        'cookies': [],
+        'headers': _normalizeHeadersMap(request.headers),
+        'queryString': queryString,
+        'postData': postData,
+        'headersSize': -1,
+        'bodySize': _bodySize(postData),
+      },
+      'response': {
+        'status': request.statusCode ?? 0,
+        'statusText': '',
+        'httpVersion': 'HTTP/1.1',
+        'cookies': [],
+        'headers': _normalizeHeadersMap(responseHeaders),
+        'content': _buildResponseContent(request.responseBody),
+        'redirectURL': '',
+        'headersSize': -1,
+        'bodySize': -1,
+      },
+      'cache': {},
+      'timings': {'send': 0, 'wait': durationMs, 'receive': 0},
+      if (comment.isNotEmpty) 'comment': comment,
+    };
+  }
+
+  static String _textMimeType(String text) {
+    final start = text.trimLeft();
+    return start.startsWith('{') || start.startsWith('[')
+        ? 'application/json'
+        : 'text/plain';
   }
 
   List<Map<String, dynamic>> _normalizeHeadersMap(dynamic headers) {
@@ -90,7 +121,9 @@ class HarGenerator {
           .where((e) => e.value != null)
           .map((e) => {
                 'name': e.key.toString(),
-                'value': e.value.toString(),
+                'value': e.value is List
+                    ? (e.value as List).join(', ')
+                    : e.value.toString()
               })
           .toList();
     }
@@ -98,16 +131,16 @@ class HarGenerator {
   }
 
   List<Map<String, dynamic>> _normalizeQueryParams(dynamic params) {
-    if (params is Map) {
-      return params.entries
-          .where((e) => e.value != null)
-          .map((e) => {
-                'name': e.key.toString(),
-                'value': e.value.toString(),
-              })
-          .toList();
-    }
-    return [];
+    if (params is! Map) return [];
+    final sent = encodeQuery({
+      for (final MapEntry(:key, :value) in params.entries)
+        if (value != null) key: value,
+    });
+    return [
+      for (final MapEntry(:key, :value)
+          in Uri(query: sent).queryParametersAll.entries)
+        for (final item in value) {'name': key, 'value': item},
+    ];
   }
 
   Map<String, dynamic>? _buildPostData(RequestDetails request) {
@@ -124,17 +157,11 @@ class HarGenerator {
         final filename = file.value.filename ?? 'file';
         params.add({'name': file.key, 'value': '@$filename'});
       }
-      return {
-        'mimeType': 'multipart/form-data',
-        'params': params,
-      };
+      return {'mimeType': 'multipart/form-data', 'params': params};
     }
 
     if (body is Map || body is List) {
-      return {
-        'mimeType': 'application/json',
-        'text': jsonEncode(body),
-      };
+      return {'mimeType': 'application/json', 'text': jsonEncode(body)};
     }
 
     // x-www-form-urlencoded
@@ -155,18 +182,14 @@ class HarGenerator {
     }
 
     return {
-      'mimeType': 'text/plain',
+      'mimeType': _textMimeType(body.toString()),
       'text': body.toString(),
     };
   }
 
   Map<String, dynamic> _buildResponseContent(dynamic responseBody) {
     if (responseBody == null) {
-      return {
-        'size': 0,
-        'mimeType': 'x-unknown',
-        'text': '',
-      };
+      return {'size': 0, 'mimeType': 'x-unknown', 'text': ''};
     }
     if (responseBody is Map || responseBody is List) {
       final text = jsonEncode(responseBody);
@@ -179,7 +202,7 @@ class HarGenerator {
     final text = responseBody.toString();
     return {
       'size': utf8.encode(text).length,
-      'mimeType': 'text/plain',
+      'mimeType': _textMimeType(text),
       'text': text,
     };
   }
@@ -207,8 +230,10 @@ class HarGenerator {
   String _composeUrl(String baseUrl, List<Map<String, dynamic>> q) {
     if (q.isEmpty) return baseUrl;
     final qp = q
-        .map((e) =>
-            '${Uri.encodeQueryComponent(e['name'].toString())}=${Uri.encodeQueryComponent(e['value'].toString())}')
+        .map(
+          (e) =>
+              '${Uri.encodeQueryComponent(e['name'].toString())}=${Uri.encodeQueryComponent(e['value'].toString())}',
+        )
         .join('&');
     if (baseUrl.contains('?')) return '$baseUrl&$qp';
     return '$baseUrl?$qp';

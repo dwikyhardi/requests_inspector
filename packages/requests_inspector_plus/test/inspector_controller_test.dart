@@ -123,5 +123,10 @@ void main() {
       expect(inspectorController.totalMatches, 2);
       expect(inspectorController.currentMatchIndex, 0);
     });
+
+    test('can be disposed when it was created with the defaults', () {
+      inspectorController.dispose();
+      InspectorController().dispose();
+    });
   });
 }

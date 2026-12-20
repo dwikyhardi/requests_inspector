@@ -1,0 +1,2 @@
+# The built page. Run `dart tool/build_page.dart` to create it.
+/lib/src/page/

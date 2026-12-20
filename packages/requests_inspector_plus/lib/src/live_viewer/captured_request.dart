@@ -1,0 +1,406 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:http/http.dart' as http;
+
+import '../enums/requests_methods.dart';
+import '../helpers/graphql_helper.dart';
+import '../helpers/sensitive_data_masker.dart';
+import '../request_details.dart';
+import 'rules.dart';
+import 'unmask.dart';
+import 'wire.dart';
+
+/// Finds the real request behind the (possibly masked) copy the inspector
+/// shows. An [Expando] so that it is freed together with that copy and can not
+/// end up in `toMap()`, `toString()` or on the computer. Requests added with
+/// `addNewRequest` have none.
+final capturedExchanges = Expando<CapturedExchange>();
+
+/// A request that passed through the interceptor or the GraphQL link.
+class CapturedExchange {
+  const CapturedExchange(
+    this.request, {
+    this.responseHeaders,
+    this.labels = const [],
+  });
+
+  final CapturedRequest request;
+
+  /// Masked, like everything that is shown.
+  final dynamic responseHeaders;
+
+  /// What was changed from the computer, such as "Edited".
+  final List<String> labels;
+}
+
+/// [RequestMethod] has no HEAD, OPTIONS and so on, and a new value would break
+/// apps that switch over it. Such a request has GET there, but this name.
+///
+/// shortcut: the filters offer only what [RequestMethod] has, so nobody can
+/// filter for HEAD; add the values with the next breaking version.
+extension MethodName on RequestDetails {
+  /// The method that was sent.
+  String get methodName =>
+      capturedExchanges[this]?.request.method.toUpperCase() ??
+      requestMethod.name;
+}
+
+RequestMethod requestMethodOf(String name) => RequestMethod.values.firstWhere(
+  (e) => e.name == name.toUpperCase(),
+  orElse: () => RequestMethod.GET,
+);
+
+/// The query as Dio sends it.
+String encodeQuery(dynamic parameters) =>
+    parameters is Map && parameters.isNotEmpty
+    ? Transformer.urlEncodeQueryMap(
+        parameters.map((key, value) => MapEntry('$key', value)),
+      )
+    : '';
+
+/// A request can not be sent again; [message] says why.
+class SendAgainException implements Exception {
+  const SendAgainException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// What the app really sent.
+class CapturedRequest {
+  CapturedRequest({
+    required this.method,
+    required this.url,
+    this.query = '',
+    this.queryParameters,
+    this.headers,
+    this.body,
+    this.masker,
+    this.isGraphQLLink = false,
+  });
+
+  /// Requests added with `addNewRequest` have no other source than themselves.
+  factory CapturedRequest.of(RequestDetails shown) =>
+      capturedExchanges[shown]?.request ??
+      CapturedRequest(
+        method: shown.requestMethod.name,
+        url: shown.url,
+        query: encodeQuery(shown.queryParameters),
+        queryParameters: shown.queryParameters,
+        headers: shown.headers,
+        body: shown.requestBody,
+      );
+
+  final String method;
+
+  /// Address without the query.
+  final String url;
+  final String query;
+  final dynamic queryParameters;
+  final dynamic headers;
+  final dynamic body;
+  final SensitiveDataMasker? masker;
+
+  /// For the GraphQL link, the inspector shows only the document and the headers
+  /// of the response. [forComputer] makes a copy of what was really sent.
+  final bool isGraphQLLink;
+
+  String get address =>
+      query.isEmpty ? url : '$url${url.contains('?') ? '&' : '?'}$query';
+
+  /// The query as it is shown.
+  String get maskedQuery =>
+      query.isEmpty ? '' : encodeQuery(mask(queryParameters));
+
+  dynamic mask(dynamic value) => masker?.mask(value) ?? value;
+
+  /// The copy to show, linked to this request.
+  RequestDetails show({
+    String? requestName,
+    int? statusCode,
+    dynamic responseHeaders,
+    dynamic responseBody,
+    DateTime? sentTime,
+    DateTime? receivedTime,
+    List<String> labels = const [],
+  }) {
+    final graphql = GraphQLHelper.parse(body);
+    final variables = graphql?.variables;
+    final shown = isGraphQLLink
+        ? RequestDetails(
+            requestName: requestName ?? graphql?.operationName,
+            requestMethod: RequestMethod.POST,
+            url: url,
+            statusCode: statusCode,
+            headers: mask(responseHeaders),
+            requestBody: graphql?.query
+                .replaceAll('\n', '')
+                .replaceAll('__typename', ''),
+            graphqlRequestVars: variables is Map && variables.isEmpty
+                ? null
+                : mask(variables),
+            responseBody: mask(responseBody),
+            sentTime: sentTime,
+            receivedTime: receivedTime,
+          )
+        : RequestDetails(
+            requestName: requestName ?? graphql?.operationName,
+            requestMethod: _requestMethod,
+            url: url,
+            statusCode: statusCode,
+            headers: mask(headers),
+            queryParameters: mask(queryParameters),
+            requestBody: mask(body),
+            graphqlRequestVars: mask(variables),
+            responseBody: mask(responseBody),
+            sentTime: sentTime,
+            receivedTime: receivedTime,
+          );
+    capturedExchanges[shown] = CapturedExchange(
+      this,
+      responseHeaders: mask(responseHeaders),
+      labels: labels,
+    );
+    return shown;
+  }
+
+  RequestMethod get _requestMethod => requestMethodOf(method);
+
+  /// [shown] as the computer gets it: always the request that was sent.
+  RequestDetails forComputer(RequestDetails shown) => isGraphQLLink
+      ? RequestDetails(
+          requestName: shown.requestName,
+          requestMethod: _requestMethod,
+          url: url,
+          statusCode: shown.statusCode,
+          headers: mask(headers),
+          queryParameters: mask(queryParameters),
+          requestBody: mask(body),
+          graphqlRequestVars: mask(GraphQLHelper.parse(body)?.variables),
+          responseBody: shown.responseBody,
+          sentTime: shown.sentTime,
+          receivedTime: shown.receivedTime,
+        )
+      : shown;
+
+  /// Applies [edits] made on the masked copy [forComputer] gives for [shown].
+  ///
+  /// [edits] holds only the parts the person changed, under the names used by
+  /// [RequestDetails.toMap]. Real values stay behind every masked value that was
+  /// left alone, and never go to another server than the original one.
+  CapturedRequest edited(RequestDetails shown, Map<String, dynamic> edits) {
+    if (edits.isEmpty) return this;
+    shown = forComputer(shown);
+    edits = _withVariables(edits, shown.requestBody);
+
+    final newUrl = edits['url'] as String? ?? url;
+    final uri = Uri.tryParse(newUrl);
+    if (uri == null || !uri.isScheme('http') && !uri.isScheme('https')) {
+      throw const SendAgainException(
+        'The address must start with http:// or https://',
+      );
+    }
+    if (uri.host.isEmpty) {
+      throw const SendAgainException('The address has no server name.');
+    }
+    final newMethod = edits['requestMethod'] as String? ?? method;
+    if (!RegExp(r'^[A-Za-z]+$').hasMatch(newMethod)) {
+      throw const SendAgainException('The method is not valid.');
+    }
+    final sameServer = uri.origin == Uri.tryParse(url)?.origin;
+
+    dynamic merge(String part, dynamic real, dynamic shownPart) {
+      final isEdited = edits.containsKey(part);
+      if (isEdited && real is FormData) {
+        throw const SendAgainException('Form data can not be edited here.');
+      }
+      final hidden = sameServer ? null : _hiddenField(real);
+      if (hidden != null) {
+        throw SendAgainException(
+          'The address points to another server. "$hidden" is masked and will '
+          'not be sent there.',
+        );
+      }
+      if (!isEdited) return real;
+      var value = edits[part];
+      // A JSON text body stays a text body.
+      if (real is String && value is! String && value != null) {
+        value = encodeWire(value);
+      }
+      return unmask(
+        real: real,
+        shown: shownPart,
+        edited: value,
+        masker: masker,
+      );
+    }
+
+    final newHeaders = merge('headers', headers, shown.headers);
+    final newParameters = merge(
+      'queryParameters',
+      queryParameters,
+      shown.queryParameters,
+    );
+    for (final part in [newHeaders, newParameters]) {
+      if (part != null && part is! Map) {
+        throw const SendAgainException(
+          'Headers and query parameters must be a JSON object.',
+        );
+      }
+    }
+    return CapturedRequest(
+      method: newMethod,
+      url: newUrl,
+      query: edits.containsKey('queryParameters')
+          ? encodeQuery(newParameters)
+          : query,
+      queryParameters: newParameters,
+      headers: newHeaders,
+      body: merge('requestBody', body, shown.requestBody),
+      masker: masker,
+      isGraphQLLink: isGraphQLLink,
+    );
+  }
+
+  /// GraphQL variables are part of the body.
+  static Map<String, dynamic> _withVariables(
+    Map<String, dynamic> edits,
+    dynamic shownBody,
+  ) {
+    if (!edits.containsKey('graphqlRequestVars')) return edits;
+    dynamic body = edits['requestBody'] ?? shownBody;
+    if (body is String) {
+      try {
+        body = jsonDecode(body);
+      } on FormatException {
+        // Refused below.
+      }
+    }
+    if (body is! Map) {
+      throw const SendAgainException(
+        'The body of this request has no place for GraphQL variables.',
+      );
+    }
+    return {
+      ...edits,
+      'requestBody': {
+        ...body.cast<String, dynamic>(),
+        'variables': edits['graphqlRequestVars'],
+      },
+    };
+  }
+
+  /// The first field the masker hides in [value], or `null`.
+  String? _hiddenField(dynamic value) {
+    if (masker == null) return null;
+    String? hidden;
+    final finder = SensitiveDataMasker(
+      maskedKeys: masker!.maskedKeys,
+      maskValueBuilder: (key, _) => hidden ??= key,
+    );
+    finder.mask(value is FormData ? formFields(value) : value);
+    return hidden;
+  }
+}
+
+/// Sends the request behind [shown] again with the real values, optionally
+/// after [edits], and returns the new exchange masked like the first one.
+///
+/// When the server can not be reached, the result has status 0 and the error as
+/// its body, like a failed request captured by the interceptor.
+Future<RequestDetails> sendAgain(
+  Dio dio,
+  RequestDetails shown, {
+  Map<String, dynamic> edits = const {},
+  Options? options,
+}) async {
+  if (shown.requestMethod == RequestMethod.WS) {
+    throw const SendAgainException(
+      'A WebSocket message can not be sent again.',
+    );
+  }
+  final request = CapturedRequest.of(shown).edited(shown, edits);
+  final body = request.body;
+  if (body is Stream) {
+    throw const SendAgainException(
+      'The body was a stream, so it is no longer available.',
+    );
+  }
+  if (hasUpload(body)) {
+    throw const SendAgainException(
+      'A GraphQL request with files can not be sent again.',
+    );
+  }
+
+  final isCaptured = capturedExchanges[shown] != null;
+  final sentTime = DateTime.now();
+  int? statusCode;
+  dynamic responseBody;
+  dynamic responseHeaders;
+  List<String> labels;
+  try {
+    final response = await dio.request<dynamic>(
+      request.address,
+      data: body is FormData ? body.clone() : body,
+      options: (options ?? Options()).copyWith(
+        method: request.method,
+        extra: isCaptured ? SendAgainRules.extraFor(request) : null,
+        headers: {
+          if (request.headers case final Map headers)
+            for (final MapEntry(:key, :value) in headers.entries)
+              // Dio sets the length of the body that is really sent.
+              if ('$key'.toLowerCase() != Headers.contentLengthHeader)
+                '$key': value,
+        },
+      ),
+    );
+    statusCode = response.statusCode;
+    responseBody = response.data;
+    responseHeaders = response.headers.map;
+    labels = response.requestOptions.labels;
+  } on DioException catch (error) {
+    statusCode = error.response?.statusCode ?? 0;
+    responseBody = error.response?.data ?? error.message;
+    responseHeaders = error.response?.headers.map;
+    labels = error.requestOptions.labels;
+  }
+
+  if (isCaptured) {
+    return request.show(
+      requestName: edits.isEmpty ? shown.requestName : null,
+      statusCode: statusCode,
+      responseHeaders: request.isGraphQLLink
+          ? (responseHeaders as Map<String, List<String>>?)?.map(
+              (key, value) => MapEntry(key, value.join(', ')),
+            )
+          : responseHeaders,
+      responseBody: responseBody,
+      sentTime: sentTime,
+      receivedTime: DateTime.now(),
+      labels: [if (edits.isNotEmpty) 'Edited', ...labels],
+    );
+  }
+  return RequestDetails(
+    requestName: shown.requestName,
+    requestMethod: shown.requestMethod,
+    url: shown.url,
+    statusCode: statusCode,
+    headers: shown.headers,
+    queryParameters: shown.queryParameters,
+    requestBody: shown.requestBody,
+    graphqlRequestVars: shown.graphqlRequestVars,
+    responseBody: responseBody,
+    sentTime: sentTime,
+    receivedTime: DateTime.now(),
+  );
+}
+
+/// Whether a GraphQL body holds files, which can be read only once.
+bool hasUpload(dynamic body) => switch (body) {
+  final Map map => map.values.any(hasUpload),
+  final List list => list is! List<int> && list.any(hasUpload),
+  _ => body is http.MultipartFile,
+};

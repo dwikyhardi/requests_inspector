@@ -9,6 +9,12 @@ import 'package:requests_inspector_plus/requests_inspector_plus.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
+/// Use your own server with `--dart-define=API_URL=http://10.0.2.2:8080`.
+const apiUrl = String.fromEnvironment(
+  'API_URL',
+  defaultValue: 'https://dummyjson.com',
+);
+
 void main() {
   runApp(
     RequestsInspector(
@@ -137,7 +143,7 @@ Future<List<Post>> fetchPostsUsingInterceptor() async {
   final params = {'userId': 1};
 
   final response = await dio.get(
-    'https://dummyjson.com/posts',
+    '$apiUrl/posts',
     queryParameters: params,
     // The request does no need the body, but added for TESTING
   );

@@ -17,6 +17,7 @@ A Flutter package for **logging** API requests (**Http Requests** & **GraphQL**)
 1.  Log your `Http request`, `GraphQL` and `WebSockets`.
 2.  Intercept your requests and responses for testing.
 3.  Share request details as json, `cURL`, or `HAR` file to re-run it again (ex. `Postman`).
+4.  [See the requests live on your computer](#see-the-requests-on-your-computer), from one or more phones.
 
 And more and more
 
@@ -64,7 +65,18 @@ To test local changes before publication, override the app's dependency:
 ```yaml
 dependency_overrides:
   requests_inspector_plus:
-    path: ../requests_inspector
+    path: ../requests_inspector/packages/requests_inspector_plus
+```
+
+To depend on the git repository, add `path`: the package is not at the root of
+the repository.
+
+```yaml
+dependencies:
+  requests_inspector_plus:
+    git:
+      url: https://github.com/dwikyhardi/requests_inspector.git
+      path: packages/requests_inspector_plus
 ```
 
 First, add it at the top of your `MaterialApp` with `enabled: true`.
@@ -271,6 +283,140 @@ Widget build(BuildContext context) {
 
 ---
 
+### See the requests on your computer
+
+[`requests_inspector_viewer`](https://pub.dev/packages/requests_inspector_viewer)
+shows the requests of your app in the browser of your computer while they happen,
+for one or more phones at once. You can search them, copy them as cURL, save them
+as HAR, compare them, pause and change them, and send them again. You can also
+fake responses, send requests to another server and make the network look slow.
+
+```sh
+dart pub global activate requests_inspector_viewer
+requests_inspector_viewer
+```
+
+In the app, open the inspector, choose **Show on a computer** in its menu (⋮),
+type the address and the code the command shows, and press **Connect**. Nothing is
+sent before that. While a computer is connected, the app shows it at the bottom of
+the screen with a button to disconnect.
+
+The computer gets what the inspector shows, over an encrypted connection: masked
+values if you use a `SensitiveDataMasker`, and otherwise the real ones. It can only
+pause, change, fake, redirect, slow down or repeat requests after you turn on
+**Control from computer**, for that connection only. While the computer changes
+requests, the app says so at the bottom of the screen with a button to turn all of
+it off, and every changed request is marked in the inspector.
+
+This works for requests that pass through `RequestsInspectorInterceptor` or
+`GraphQLInspectorLink`:
+
+- A request added with `addNewRequest` can only be viewed, and so can a WebSocket
+  message.
+- Pausing works for the Dio interceptor, not for the GraphQL link.
+- While `isEnabled` of the interceptor is `false`, the interceptor does nothing.
+  The computer can not change those requests either, so they go to the real server.
+- Put the interceptor after the ones that change a request, such as the one that
+  adds your token. For a request that is faked or redirected, Dio skips the
+  `onRequest` of the interceptors behind it.
+- A redirected request uses a connection of its own, without the proxy and the
+  certificate settings of your `Dio`.
+
+#### In a release build for testers
+
+The viewer is off in release builds. Turn it on yourself for a build that only
+testers get:
+
+```dart
+RequestsInspector(
+  // For example from `flutter build apk --dart-define=QA=true`.
+  enabled: kDebugMode || const bool.fromEnvironment('QA'),
+  liveViewer: kDebugMode || const bool.fromEnvironment('QA'),
+  child: const MyApp(),
+)
+```
+
+Do not do this in the version for your users: anyone holding the phone could then
+read its traffic.
+
+#### From code
+
+```dart
+final viewer = InspectorController().liveViewer;
+try {
+  await viewer.connect(address: '192.168.1.5:9394', code: 'XXXX-XXXX-…');
+} on LiveViewerException catch (error) {
+  print(error.message);
+}
+// viewer.status, viewer.disconnect(), viewer.allowsControl = true
+```
+
+`LiveViewer` is a `ChangeNotifier`, so you can listen to it.
+
+#### With the QR code
+
+The QR code holds a link that starts with `requests-inspector:`. Register that
+scheme, and scanning the code with the camera of the phone opens your app on the
+connect screen with everything filled in. The person still has to press
+**Connect**.
+
+<details>
+<summary>Android, in <code>AndroidManifest.xml</code> inside the main activity</summary>
+
+```xml
+<intent-filter>
+    <action android:name="android.intent.action.VIEW"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.BROWSABLE"/>
+    <data android:scheme="requests-inspector"/>
+</intent-filter>
+```
+
+</details>
+
+<details>
+<summary>iOS, in <code>Info.plist</code></summary>
+
+```xml
+<key>CFBundleURLTypes</key>
+<array>
+    <dict>
+        <key>CFBundleURLSchemes</key>
+        <array>
+            <string>requests-inspector</string>
+        </array>
+    </dict>
+</array>
+```
+
+</details>
+
+If your app handles links with a plugin or turned off Flutter's deep linking, pass
+the link on yourself: `InspectorController().showLiveViewer(link: link)`. Do not
+give a link from outside to `connectWithLink`, because that connects without
+asking.
+
+#### What each platform needs
+
+| Platform | What to do |
+| --- | --- |
+| Android | Release builds need `<uses-permission android:name="android.permission.INTERNET"/>` in `src/main/AndroidManifest.xml`. An app that targets Android 17 (API level 37) also needs `ACCESS_LOCAL_NETWORK`, which the person must allow. |
+| Android emulator | Use the address `10.0.2.2:9394`. |
+| iPhone and iPad | Add `NSLocalNetworkUsageDescription` to `Info.plist` with the reason. iOS asks the person on the first connection. If they refused, they can change it in Settings, Privacy & Security, Local Network. |
+| iOS simulator | Use the address `127.0.0.1:9394`. |
+| macOS | Add `com.apple.security.network.client` to both entitlements files. |
+| Windows, Linux | Nothing. |
+| Web | Not supported: a browser does not let the app check that it talks to the right computer. |
+
+On Android and iOS the app remembers the pairing for up to 12 hours, so it
+connects again after the system stopped it in the background. Disconnecting
+forgets it. **Control from computer** is always off again after a restart.
+
+The [README of the viewer](https://pub.dev/packages/requests_inspector_viewer)
+describes the page, its limits and how the connection is protected.
+
+---
+
 ### For Web, Windows, MacOS and Linux
 
 Obviously, The shaking won't be good enough for those platforms 😅
@@ -448,7 +594,8 @@ One-time setup:
    `requests_inspector_plus-v{{version}}`. The publishing workflow is
    `.github/workflows/publish.yml`; no pub.dev token secret is needed.
 
-To release, update `version` in `pubspec.yaml` and add its changelog entry, then
+To release, update `version` in `packages/requests_inspector_plus/pubspec.yaml`
+and add its changelog entry, then
 merge to `main`. After CI succeeds, **Auto Tag Release** skips already published
 versions, validates an unpublished version with `flutter pub publish --dry-run`,
 and pushes `requests_inspector_plus-v<version>`. **Publish requests_inspector_plus**

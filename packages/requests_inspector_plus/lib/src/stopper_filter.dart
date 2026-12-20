@@ -1,4 +1,5 @@
 import 'package:requests_inspector_plus/src/enums/requests_methods.dart';
+import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/request_details.dart';
 import 'package:requests_inspector_plus/src/response_details.dart';
 
@@ -20,7 +21,7 @@ class RequestStopperFilter implements StopperFilter {
     if (details is! RequestDetails) return false;
 
     // If method filter is set, check it
-    if (requestMethod != null && details.requestMethod != requestMethod) {
+    if (requestMethod != null && details.methodName != requestMethod!.name) {
       return false;
     }
 
