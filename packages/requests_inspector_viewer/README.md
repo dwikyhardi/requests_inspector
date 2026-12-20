@@ -21,6 +21,11 @@ the address and the code, and press **Connect**. New requests now appear on the
 page. Several phones can connect at the same time,
 each with the code that is shown then.
 
+A phone needs the code once. Later it connects by itself when both run, or with
+**Reconnect** after you disconnected. When your computer has another address now,
+or to rename the phone, choose **Edit** in the app. **Connect a phone** on the page
+lists the phones that need no code, each with **Forget**.
+
 The app needs `requests_inspector_plus` 1.2.0 or later. Its
 [README](https://pub.dev/packages/requests_inspector_plus#see-the-requests-on-your-computer)
 says what each platform needs, how to connect from code and how to offer the
@@ -32,6 +37,7 @@ viewer in a release build for testers.
 | `--page-port` | Port for the page. 9395, or a free one when that is in use. |
 | `--address` | Address to show in the QR code, when the computer has several. |
 | `--no-open` | Do not open the browser. |
+| `--forget-phones` | Forget all phones and make a new key, so every phone needs a code again. |
 
 Press Enter in the terminal for a new code, and `q` to stop.
 
@@ -167,10 +173,16 @@ check the computer. There is no scripting.
 
 Captured requests often hold real tokens and personal data, so:
 
-- Phones connect with TLS. The viewer makes a new certificate each time it starts,
-  and the pairing code holds the fingerprint of that certificate. The phone checks
-  it before it sends anything, so another device on the network can not pretend to
-  be your computer.
+- Phones connect with TLS. The viewer makes its own key and certificate at the first
+  start, and the pairing code holds the fingerprint of that certificate. The phone
+  checks it before it sends anything, so another device on the network can not
+  pretend to be your computer.
+- That key and the phones that paired are in `requests_inspector_viewer/phones.json`
+  in your folder for settings: `~/Library/Application Support` on macOS, `%APPDATA%`
+  on Windows, `~/.config` on Linux. Only your account can open it. Do not share it
+  or put it in a backup others can read: with it, another device on the network
+  could pretend to be your computer and receive the traffic of your phones. If that
+  may have happened, start with `--forget-phones`.
 - A code works for 10 minutes and allows 5 wrong tries. Without a valid pairing a
   phone connection is refused.
 - The page is available on this computer only (`127.0.0.1`) and needs the key that

@@ -5,11 +5,19 @@ import 'dart:typed_data';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:crypto/crypto.dart';
 
-/// A key and a self-signed certificate that exist only while the viewer runs.
+/// The key of this viewer and its self-signed certificate.
 ///
 /// No authority has to trust it: the phone compares it with the pairing code.
 class ViewerCertificate {
-  ViewerCertificate._(this.context, this.fingerprint);
+  ViewerCertificate.fromPem({required String certificate, required String key})
+    : certificatePem = certificate,
+      keyPem = key,
+      context = SecurityContext()
+        ..useCertificateChainBytes(utf8.encode(certificate))
+        ..usePrivateKeyBytes(utf8.encode(key)),
+      fingerprint = fingerprintOf(
+        CryptoUtils.getBytesFromPEMString(certificate),
+      );
 
   factory ViewerCertificate.create() {
     final pair = CryptoUtils.generateEcKeyPair();
@@ -19,21 +27,19 @@ class ViewerCertificate {
       privateKey,
       pair.publicKey as ECPublicKey,
     );
-    final certificate = X509Utils.generateSelfSignedCertificate(
-      privateKey,
-      request,
-      30,
-    );
-    return ViewerCertificate._(
-      SecurityContext()
-        ..useCertificateChainBytes(utf8.encode(certificate))
-        ..usePrivateKeyBytes(
-          utf8.encode(CryptoUtils.encodeEcPrivateKeyToPem(privateKey)),
-        ),
-      fingerprintOf(CryptoUtils.getBytesFromPEMString(certificate)),
+    return ViewerCertificate.fromPem(
+      certificate: X509Utils.generateSelfSignedCertificate(
+        privateKey,
+        request,
+        // Phones compare the whole certificate, so its age says nothing.
+        3650,
+      ),
+      key: CryptoUtils.encodeEcPrivateKeyToPem(privateKey),
     );
   }
 
+  final String certificatePem;
+  final String keyPem;
   final SecurityContext context;
 
   /// The first half of the pairing code.

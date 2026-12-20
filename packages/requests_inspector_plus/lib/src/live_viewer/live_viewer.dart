@@ -75,7 +75,7 @@ class LiveViewer extends ChangeNotifier {
 
   final void Function(RequestDetails details) _onSentAgain;
 
-  /// Remembers the pairing when the system stops the app in the background.
+  /// Remembers the computer when the app stops.
   final File? _pairingFile;
 
   late final _dio = Dio(
@@ -88,8 +88,17 @@ class LiveViewer extends ChangeNotifier {
 
   LiveViewerStatus _status = LiveViewerStatus.off;
   String? _error;
+
+  /// The computer this phone paired with last, also while it is disconnected.
+  _Pairing? _saved;
+
+  /// The same while it is in use, or `null`: then nothing is kept or sent.
   _Pairing? _pairing;
   WebSocket? _socket;
+  bool _isWaiting = false;
+
+  /// Which start of the viewer this phone was connected to.
+  Object? _viewerRun;
   Timer? _retryTimer;
   AppLifecycleListener? _lifecycle;
   int _failures = 0;
@@ -102,11 +111,14 @@ class LiveViewer extends ChangeNotifier {
   int _sentInQueue = 0;
   int _unacknowledgedBytes = 0;
   int _lastNumber = 0;
+
+  /// The last number the computer has for certain.
+  int _confirmedNumber = 0;
   int _droppedCount = 0;
   bool _isPumping = false;
 
-  /// Identifies this start of the app, as the numbers restart with it.
-  final String _appRun = _randomId();
+  /// Changes whenever the numbers start again.
+  String _appRun = _randomId();
 
   /// Requests the computer can ask to send again, by number.
   final _known = <int, WeakReference<RequestDetails>>{};
@@ -129,8 +141,22 @@ class LiveViewer extends ChangeNotifier {
 
   bool get isConnected => _status == LiveViewerStatus.connected;
 
-  /// The name of the paired computer.
-  String? get computerName => _pairing?.computerName;
+  /// The name of the computer this phone paired with last, also after
+  /// [disconnect].
+  String? get computerName => _saved?.computerName;
+
+  /// Its address, to fill in again.
+  String? get savedAddress => _saved?.server.authority;
+
+  /// How this phone is called there.
+  String? get savedPhoneName => _saved?.phoneName;
+
+  /// Whether [reconnect] can work, so no code is needed.
+  bool get canReconnect => _saved?.token != null;
+
+  /// The viewer on the computer was closed, or did not answer since the app
+  /// started. The phone connects when it is there again.
+  bool get isWaitingForViewer => _isWaiting;
 
   /// Why the connection ended, if it did not end on this phone.
   String? get error => _error;
@@ -212,16 +238,14 @@ class LiveViewer extends ChangeNotifier {
       throw LiveViewerException(error.message);
     }
 
+    final previous = _saved;
     await disconnect();
     final attempt = ++_attempt;
     _setStatus(LiveViewerStatus.connecting);
     try {
-      final pairing = await _pair(server, pairingCode, phoneName);
+      final pairing = await _pair(server, pairingCode, phoneName, previous);
       if (attempt != _attempt) return;
-      _pairing = pairing;
-      _pairingFile
-          ?.writeAsString(jsonEncode(pairing.toJson()))
-          .then<void>((_) {}, onError: (_) {});
+      _save(_pairing = pairing);
       _listenToLifecycle();
       await _open();
     } catch (error) {
@@ -241,14 +265,55 @@ class LiveViewer extends ChangeNotifier {
     return connect(address: address, code: code, phoneName: phoneName);
   }
 
-  /// Ends the pairing and forgets everything that was not sent yet.
-  Future<void> disconnect() async {
-    final socket = _socket;
-    if (socket != null) {
-      socket.add(jsonEncode({'t': 'bye'}));
+  /// Connects to the computer this phone paired with last, without a code. With
+  /// a new [address] when the computer has another one now, and a new
+  /// [phoneName]. Throws a [LiveViewerException] when that fails.
+  Future<void> reconnect({String? address, String? phoneName}) async {
+    final saved = _saved;
+    if (saved?.token == null) {
+      throw const LiveViewerException('Type the code the computer shows.');
     }
-    _forget(null);
+    final pairing = saved!.copyWith(
+      server: address == null ? null : parseAddress(address),
+      phoneName: phoneName?.trim(),
+      connects: true,
+    );
+    await disconnect();
+    _setStatus(LiveViewerStatus.connecting);
+    _pairing = pairing;
+    _listenToLifecycle();
+    await _open(isFirst: true);
+  }
+
+  /// Ends the connection and drops everything that was not sent yet. The phone
+  /// remembers the computer, for [reconnect].
+  Future<void> disconnect() => _leave('bye');
+
+  /// Like [disconnect], and both sides forget each other.
+  Future<void> forget() {
+    _saved = null;
+    _pairingFile?.delete().then<void>((_) {}, onError: (_) {});
+    return _leave('forget');
+  }
+
+  Future<void> _leave(String message) async {
+    final socket = _socket;
+    if (socket != null) _send({'t': message});
+    _stop(null);
+    if (_saved case final saved? when saved.connects) {
+      _save(saved.copyWith(connects: false));
+    }
     await socket?.close().timeout(const Duration(seconds: 2), onTimeout: () {});
+  }
+
+  void _save(_Pairing pairing) {
+    _saved = pairing;
+    try {
+      // At once: an older state may never be written after a newer one.
+      _pairingFile?.writeAsStringSync(jsonEncode(pairing.toJson()));
+    } on FileSystemException {
+      // The phone then needs a code after a restart of the app.
+    }
   }
 
   static ({String address, String code}) parseLink(String link) {
@@ -301,7 +366,12 @@ class LiveViewer extends ChangeNotifier {
         ..badCertificateCallback = ((certificate, host, port) =>
             accepts(certificate.der));
 
-  Future<_Pairing> _pair(Uri server, PairingCode code, String? name) async {
+  Future<_Pairing> _pair(
+    Uri server,
+    PairingCode code,
+    String? name,
+    _Pairing? previous,
+  ) async {
     List<int>? certificate;
     var isOtherComputer = false;
     final client = _client((der) {
@@ -321,6 +391,10 @@ class LiveViewer extends ChangeNotifier {
                 ? name!.trim()
                 : Platform.operatingSystem,
             'platform': Platform.operatingSystem,
+            // Only for the computer that made it.
+            if (previous != null &&
+                code.matchesCertificate(previous.certificate))
+              'previous': previous.token,
           }),
         );
         final response = await request.close();
@@ -333,7 +407,7 @@ class LiveViewer extends ChangeNotifier {
           certificate: certificate!,
           token: answer['token'] as String,
           computerName: answer['computer'] as String,
-          pairedAt: DateTime.now(),
+          phoneName: name?.trim() ?? '',
         );
       }().timeout(const Duration(seconds: 20));
     } on LiveViewerException {
@@ -344,16 +418,21 @@ class LiveViewer extends ChangeNotifier {
             ? 'The computer at ${server.authority} does not match this code. '
                   'Check the address and the code. If both are right, another '
                   'device may be answering in its place. Nothing was sent.'
-            : 'Can not reach ${server.authority}. Check that both devices are on '
-                  'the same network, that this app may use the local network, and '
-                  'that no firewall blocks the viewer.',
+            : _unreachable(server),
       );
     } finally {
       client.close();
     }
   }
 
-  Future<void> _open() async {
+  static String _unreachable(Uri server) =>
+      'Can not reach ${server.authority}. Check that the viewer runs, that both '
+      'devices are on the same network, that this app may use the local '
+      'network, and that no firewall blocks the viewer.';
+
+  /// With [isFirst], a person waits for the result: the phone then does not try
+  /// again by itself, but throws.
+  Future<void> _open({bool isFirst = false}) async {
     final pairing = _pairing;
     if (pairing == null) return;
     final attempt = ++_attempt;
@@ -369,6 +448,9 @@ class LiveViewer extends ChangeNotifier {
         headers: {
           HttpHeaders.authorizationHeader: 'Bearer ${pairing.token}',
           'x-app-run': _appRun,
+          'x-confirmed': '$_confirmedNumber',
+          // Other letters are not allowed in a header.
+          'x-name': Uri.encodeComponent(pairing.phoneName),
         },
         // Compressing a large body takes longer than sending it.
         compression: CompressionOptions.compressionOff,
@@ -379,6 +461,8 @@ class LiveViewer extends ChangeNotifier {
         return;
       }
       _socket = socket..pingInterval = const Duration(seconds: 5);
+      if (isFirst) _save(pairing);
+      _isWaiting = false;
       _failures = 0;
       _sentInQueue = 0;
       _unacknowledgedBytes = 0;
@@ -396,19 +480,26 @@ class LiveViewer extends ChangeNotifier {
     } catch (error) {
       if (attempt != _attempt) return;
       if (isOtherComputer) {
-        _forget(
-          'The viewer on the computer was restarted. Connect again with '
-          'the new code.',
+        // Its address may belong to another computer for now, so the phone
+        // still remembers it.
+        _stop(
+          'Another computer answers at ${pairing.server.authority}, or the '
+          'viewer there has a new key. Check the address, or type the new code. '
+          'Nothing was sent.',
         );
       } else if (error is WebSocketException &&
           error.httpStatusCode == HttpStatus.unauthorized) {
-        _forget(
-          'The computer no longer accepts this phone. Connect again with '
-          'a new code.',
+        _stop(
+          'The computer no longer accepts this phone. Type the code it shows.',
         );
+        _save(pairing.withoutToken());
+        notifyListeners();
+      } else if (isFirst) {
+        _stop(_unreachable(pairing.server));
       } else {
-        _retryLater();
+        return _retryLater();
       }
+      if (isFirst) throw LiveViewerException(_error!);
     } finally {
       client.close();
     }
@@ -440,7 +531,7 @@ class LiveViewer extends ChangeNotifier {
     );
   }
 
-  void _forget(String? reason) {
+  void _stop(String? reason) {
     _attempt++;
     _retryTimer?.cancel();
     _lifecycle?.dispose();
@@ -454,13 +545,21 @@ class LiveViewer extends ChangeNotifier {
     _unacknowledgedBytes = 0;
     _droppedCount = 0;
     _lastNumber = 0;
+    _confirmedNumber = 0;
+    _appRun = _randomId();
+    _viewerRun = null;
+    _isWaiting = false;
     _failures = 0;
     _known.clear();
-    _allowsControl = false;
-    _stopControl('the phone disconnected');
-    _endRules(reason);
-    _pairingFile?.delete().then<void>((_) {}, onError: (_) {});
+    _endControl('the phone disconnected', reason);
     _setStatus(LiveViewerStatus.off, error: reason);
+  }
+
+  /// The person has to allow control again.
+  void _endControl(String pausedReason, String? rulesReason) {
+    _allowsControl = false;
+    _stopControl(pausedReason);
+    _endRules(rulesReason);
   }
 
   Future<void> _restore(File file) async {
@@ -468,17 +567,14 @@ class LiveViewer extends ChangeNotifier {
       final pairing = _Pairing.fromJson(
         jsonDecode(await file.readAsString()) as Map,
       );
-      if (_pairing != null || _status != LiveViewerStatus.off || _isDisposed) {
+      if (_saved != null || _status != LiveViewerStatus.off || _isDisposed) {
         return;
       }
-      // The viewer forgets its pairings when it closes, so an old one is of no
-      // use.
-      if (DateTime.now().difference(pairing.pairedAt) >
-          const Duration(hours: 12)) {
-        await file.delete();
-        return;
-      }
+      _saved = pairing;
+      notifyListeners();
+      if (!pairing.connects) return;
       _pairing = pairing;
+      _isWaiting = true;
       _listenToLifecycle();
       _setStatus(LiveViewerStatus.reconnecting);
       await _open();
@@ -582,6 +678,7 @@ class LiveViewer extends ChangeNotifier {
         _queue.first.number <= number) {
       _removeFirstQueued();
     }
+    _confirmedNumber = number;
     notifyListeners();
     unawaited(_pump());
   }
@@ -595,8 +692,29 @@ class LiveViewer extends ChangeNotifier {
       switch (message['t']) {
         case 'received':
           _onReceived(message['number'] as int);
+        case 'hello':
+          if (_viewerRun != null && _viewerRun != message['run']) {
+            // It does not know the rules, so nobody could change them there.
+            _endControl(
+              'the viewer was restarted',
+              'The viewer on the computer was restarted.',
+            );
+            _sendState();
+            notifyListeners();
+          }
+          _viewerRun = message['run'];
+        case 'closing':
+          _endControl(
+            'the viewer was closed',
+            'The viewer on the computer was closed.',
+          );
+          _isWaiting = true;
+          notifyListeners();
         case 'bye':
-          _forget('The connection was ended on the computer.');
+          _stop('The connection was ended on the computer.');
+          if (_saved case final saved?) {
+            _save(saved.copyWith(connects: false));
+          }
         case 'pause' when _allowsControl:
           _pauseSettings = _PauseSettings.fromJson(
             message['settings'] as Map<String, dynamic>,
@@ -861,29 +979,57 @@ class _Pairing {
     required this.certificate,
     required this.token,
     required this.computerName,
-    required this.pairedAt,
+    required this.phoneName,
+    this.connects = true,
   });
 
   factory _Pairing.fromJson(Map json) => _Pairing(
     server: Uri.parse(json['server'] as String),
     certificate: base64Decode(json['certificate'] as String),
-    token: json['token'] as String,
+    token: json['token'] as String?,
     computerName: json['computerName'] as String,
-    pairedAt: DateTime.parse(json['pairedAt'] as String),
+    phoneName: json['phoneName'] as String,
+    connects: json['connects'] as bool,
   );
 
   final Uri server;
   final List<int> certificate;
-  final String token;
+
+  /// `null` when the computer no longer accepts it.
+  final String? token;
   final String computerName;
-  final DateTime pairedAt;
+  final String phoneName;
+
+  /// Whether the app connects by itself when it starts. Not after the person
+  /// disconnected.
+  final bool connects;
+
+  _Pairing copyWith({Uri? server, String? phoneName, bool? connects}) =>
+      _Pairing(
+        server: server ?? this.server,
+        certificate: certificate,
+        token: token,
+        computerName: computerName,
+        phoneName: phoneName ?? this.phoneName,
+        connects: connects ?? this.connects,
+      );
+
+  _Pairing withoutToken() => _Pairing(
+    server: server,
+    certificate: certificate,
+    token: null,
+    computerName: computerName,
+    phoneName: phoneName,
+    connects: false,
+  );
 
   Map<String, dynamic> toJson() => {
     'server': '$server',
     'certificate': base64Encode(certificate),
     'token': token,
     'computerName': computerName,
-    'pairedAt': pairedAt.toIso8601String(),
+    'phoneName': phoneName,
+    'connects': connects,
   };
 }
 

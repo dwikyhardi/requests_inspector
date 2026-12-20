@@ -5,10 +5,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:graphql/client.dart' as gql;
 import 'package:material_ui/material_ui.dart'
-    show MaterialApp, Scrollable, SizedBox, Text;
+    show Icons, MaterialApp, Scrollable, SizedBox, Text, TextField;
 import 'package:requests_inspector_plus/requests_inspector_plus.dart';
 import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/live_viewer_panel.dart';
+import 'package:requests_inspector_viewer/src/memory.dart';
 import 'package:requests_inspector_viewer/src/pairing.dart';
 import 'package:requests_inspector_viewer/src/viewer_server.dart';
 
@@ -30,8 +31,9 @@ void main() {
   late LiveViewer phone;
   late Dio dio;
 
-  Future<ViewerServer> startServer() => ViewerServer.start(
+  Future<ViewerServer> startServer([Memory? memory]) => ViewerServer.start(
     phoneHost: InternetAddress.loopbackIPv4,
+    memory: memory,
     computerName: 'Test computer',
     createPairing: (fingerprint) => Pairing(fingerprint, now: () => now),
   );
@@ -73,6 +75,11 @@ void main() {
   Future<void> allowControl([LiveViewer? viewer, String name = 'Phone']) async {
     (viewer ?? phone).allowsControl = true;
     await until(() => page.source(name)['control'] == true);
+  }
+
+  Future<void> start() async {
+    await connect();
+    await allowControl();
   }
 
   Future<void> pause(
@@ -252,16 +259,98 @@ void main() {
       }
     });
 
-    test('both sides can end the connection', () async {
+    test('both sides can end the connection, and it needs no code to come '
+        'back', () async {
       await connect();
+      phone.capture(details(1));
+      await until(() => page.entries.length == 1);
+      final id = page.source('Phone')['id'];
       await phone.disconnect();
-      await until(() => page.sources!.isEmpty);
+      await until(() => page.source('Phone')['isPhone'] == null);
       expect(phone.status, LiveViewerStatus.off);
 
-      await connect();
-      page.send({'t': 'removePhone', 'source': page.source('Phone')['id']});
+      // Nothing is kept for the computer meanwhile.
+      phone.capture(details(2));
+      expect(phone.waitingCount, 0);
+      await phone.reconnect();
+      phone.capture(details(3));
+      await until(() => page.entries.length == 2);
+      expect(urls().last, 'https://example.com/3');
+      expect(page.sources, hasLength(1));
+      expect(page.source('Phone')['id'], id);
+      expect(page.source('Phone')['dropped'], 0);
+
+      page.send({'t': 'removePhone', 'source': id});
       await until(() => phone.status == LiveViewerStatus.off);
       expect(phone.error, contains('ended on the computer'));
+      await phone.reconnect();
+      expect(phone.isConnected, isTrue);
+    });
+
+    test('an old request is not mixed up with one after a break', () async {
+      await start();
+      phone.capture(exchange('${api.url}/old'));
+      await until(() => page.entries.length == 1);
+      await phone.disconnect();
+      await phone.reconnect();
+      await allowControl();
+      phone.capture(exchange('${api.url}/new'));
+      await until(() => page.entries.length == 2);
+      // Both have number 1 on the phone.
+      expect(
+        await page.command({'t': 'send', 'id': page.entries.keys.first}),
+        contains('disconnected since'),
+      );
+      expect(api.received, isEmpty);
+    });
+
+    test('address and name can be changed without a code', () async {
+      await connect();
+      final moved = await Network.start(server.phonePort);
+      addTearDown(moved.close);
+      await phone.reconnect(
+        address: '127.0.0.1:${moved.port}',
+        phoneName: ' Ädas phone ',
+      );
+      await until(() => page.source('Ädas phone')['isOnline'] == true);
+      expect(page.sources, hasLength(1));
+      expect(phone.savedAddress, '127.0.0.1:${moved.port}');
+      expect(phone.savedPhoneName, 'Ädas phone');
+
+      // A wrong address replaces nothing.
+      await moved.close();
+      await expectLater(
+        phone.reconnect(address: '127.0.0.1:1'),
+        throwsA(isA<LiveViewerException>()),
+      );
+      expect(phone.status, LiveViewerStatus.off);
+      expect(phone.savedAddress, '127.0.0.1:${moved.port}');
+      await phone.reconnect(address: '127.0.0.1:${network.port}');
+      expect(phone.isConnected, isTrue);
+    });
+
+    test('a new code does not make a second phone', () async {
+      await connect();
+      await connect();
+      await until(() => page.source('Phone')['isOnline'] == true);
+      expect(server.memory.phones, hasLength(1));
+    });
+
+    test('both sides can forget the other', () async {
+      await connect();
+      page.send({'t': 'forgetPhone', 'phone': server.memory.phones.single.id});
+      await until(() => phone.status == LiveViewerStatus.off);
+      expect(server.memory.phones, isEmpty);
+      await expectLater(phone.reconnect(), throwsA(isA<LiveViewerException>()));
+      expect(phone.canReconnect, isFalse);
+      // Only the code is needed.
+      expect(phone.savedAddress, '127.0.0.1:${network.port}');
+      expect(phone.savedPhoneName, 'Phone');
+
+      await connect();
+      await phone.forget();
+      expect(phone.savedAddress, isNull);
+      await until(() => server.memory.phones.isEmpty);
     });
   });
 
@@ -310,7 +399,62 @@ void main() {
       expect(page.source('Phone')['dropped'], 7);
     });
 
-    test('a restarted viewer is another computer', () async {
+    test('a viewer that was closed is found again without a code', () async {
+      final folder = Directory.systemTemp.createTempSync('memory');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      Memory memory() => Memory.open(File('${folder.path}/viewer/phones.json'));
+      Future<void> replaceServer({required bool tellsPhones}) async {
+        final next = await startServer(memory());
+        if (tellsPhones) await server.close();
+        network
+          ..cut()
+          ..restore(target: next.phonePort);
+        if (!tellsPhones) await server.close();
+        await page.close();
+        server = next;
+        page = await TestPage.open(server);
+      }
+
+      await replaceServer(tellsPhones: true);
+      await connect();
+      for (final tellsPhones in [true, false]) {
+        await allowControl();
+        expect(
+          await page.command({
+            't': 'rules',
+            'source': page.source('Phone')['id'],
+            'items': [
+              {
+                'id': 'a',
+                'type': 'slow',
+                'isOn': true,
+                'milliseconds': 1,
+                'match': {'address': '*'},
+              },
+            ],
+          }),
+          isNull,
+        );
+        phone.capture(details(1));
+        await until(() => page.entries.length == 1 && phone.waitingCount == 0);
+
+        await replaceServer(tellsPhones: tellsPhones);
+        await until(() => !phone.isConnected);
+        expect(phone.isWaitingForViewer, tellsPhones);
+        phone.capture(details(2));
+        await until(() => page.entries.length == 1);
+        expect(urls(), ['https://example.com/2']);
+        expect(page.source('Phone')['dropped'], 0);
+        // What the person allowed was for the viewer before.
+        await until(() => !phone.allowsControl);
+        expect(phone.activeRules, isEmpty);
+        expect(phone.rulesNotice, contains('real server again'));
+        await until(() => page.source('Phone')['control'] == false);
+        phone.dismissRulesNotice();
+      }
+    });
+
+    test('a viewer with another key gets nothing', () async {
       await connect();
       final other = await startServer();
       addTearDown(other.close);
@@ -319,8 +463,15 @@ void main() {
         ..restore(target: other.phonePort);
       phone.capture(details(1));
       await until(() => phone.status == LiveViewerStatus.off);
-      expect(phone.error, contains('restarted'));
+      expect(phone.error, contains('new key'));
       expect(phone.waitingCount, 0);
+
+      // It was only another computer with the same address.
+      network
+        ..cut()
+        ..restore(target: server.phonePort);
+      await phone.reconnect();
+      expect(phone.isConnected, isTrue);
     });
 
     test(
@@ -353,13 +504,23 @@ void main() {
           contains('restarted'),
         );
 
+        // Disconnected stays disconnected, but still needs no code.
         await second.disconnect();
         second.dispose();
-        await until(() => !file.existsSync());
         final third = start();
-        addTearDown(third.dispose);
+        await until(() => third.canReconnect);
         await Future<void>.delayed(const Duration(milliseconds: 100));
         expect(third.status, LiveViewerStatus.off);
+        await third.reconnect();
+        expect(third.isConnected, isTrue);
+
+        await third.forget();
+        third.dispose();
+        await until(() => !file.existsSync());
+        final fourth = start();
+        addTearDown(fourth.dispose);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(fourth.savedAddress, isNull);
       },
     );
   });
@@ -957,11 +1118,6 @@ void main() {
     'items': rules,
   });
 
-  Future<void> start() async {
-    await connect();
-    await allowControl();
-  }
-
   final graphql = gql.Request(
     operation: gql.Operation(
       document: gql.gql(r'query GetUser($token: ID!) { user { name } }'),
@@ -1260,6 +1416,117 @@ void main() {
       expect(page.rules[page.source('Phone')['id']], hasLength(2));
     });
 
+    testWidgets('the label can be moved and hidden, but not while something is '
+        'changed', (tester) async {
+      await tester.runAsync(start);
+      await tester.pumpWidget(
+        const RequestsInspector(
+          enabled: true,
+          child: MaterialApp(home: Text('The app')),
+        ),
+      );
+      final label = find.text('Live on Test computer');
+      final before = tester.getTopLeft(label);
+      await tester.timedDrag(
+        label,
+        const Offset(60, -200),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump();
+      final moved = tester.getTopLeft(label) - before;
+      expect(moved.dx, closeTo(60, 30));
+      expect(moved.dy, closeTo(-200, 30));
+      // It can not leave the screen.
+      await tester.timedDrag(
+        label,
+        const Offset(3000, -3000),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump();
+      expect(tester.getTopRight(find.byIcon(Icons.close)).dx, lessThan(800));
+      expect(tester.getTopLeft(label).dy, greaterThan(0));
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pump();
+      expect(label, findsNothing);
+      expect(phone.isConnected, isTrue);
+
+      await tester.runAsync(() => setRules([fake('a')]));
+      await tester.pump();
+      expect(find.text('Changed by Test computer'), findsOneWidget);
+      expect(find.byIcon(Icons.close), findsNothing);
+      await tester.tap(find.text('Turn off'));
+      await tester.pump();
+      expect(label, findsNothing);
+
+      // A new connection shows it again.
+      await tester.runAsync(phone.disconnect);
+      await tester.pump();
+      await tester.runAsync(phone.reconnect);
+      await tester.pump();
+      expect(label, findsOneWidget);
+      await tester.runAsync(phone.disconnect);
+      await tester.pumpWidget(const SizedBox());
+      inspector = newInspector();
+    });
+
+    testWidgets('the phone offers to reconnect, edit and forget', (
+      tester,
+    ) async {
+      Future<void> tap(String text) async {
+        await tester.ensureVisible(find.text(text));
+        await tester.tap(find.text(text));
+        await tester.pump();
+      }
+
+      // The connection itself needs real time.
+      Future<void> tapAndWait(String text, bool Function() test) async {
+        await tester.runAsync(() async {
+          await tester.ensureVisible(find.text(text));
+          await tester.tap(find.text(text));
+          await until(test);
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await tester.runAsync(connect);
+      await tester.pumpWidget(
+        const RequestsInspector(
+          enabled: true,
+          child: MaterialApp(home: Text('The app')),
+        ),
+      );
+      inspector.showLiveViewer();
+      await tester.pumpAndSettle();
+      await tapAndWait('Disconnect', () => !phone.isConnected);
+      expect(find.text('Not connected to Test computer'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tapAndWait('Reconnect', () => phone.isConnected);
+      expect(find.text('Connected to Test computer'), findsOneWidget);
+
+      await tap('Edit');
+      expect(
+        find.widgetWithText(TextField, '127.0.0.1:${network.port}'),
+        findsOneWidget,
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'Phone'), 'Other');
+      await tapAndWait(
+        'Connect',
+        () => phone.isConnected && phone.savedPhoneName == 'Other',
+      );
+      expect(find.text('Connected to Test computer'), findsOneWidget);
+
+      await tapAndWait('Disconnect', () => !phone.isConnected);
+      await tapAndWait(
+        'Forget this computer',
+        () => phone.savedAddress == null,
+      );
+      expect(find.widgetWithText(TextField, 'Other'), findsNothing);
+      expect(find.text('Connect'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      inspector = newInspector();
+    });
+
     testWidgets('the phone shows them on top of the app and in the inspector', (
       tester,
     ) async {
@@ -1281,6 +1548,7 @@ void main() {
       expect(find.textContaining('Faked', findRichText: true), findsOneWidget);
       inspector.showLiveViewer();
       await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Connected\nComputer'), findsOneWidget);
       expect(find.text('Faked: */users'), findsOneWidget);
       expect(find.text('Faked: all requests'), findsOneWidget);
       await tester.scrollUntilVisible(
@@ -1378,8 +1646,9 @@ void main() {
       await start();
       await setRules([fake('a')]);
       await server.close();
-      await until(() => phone.status == LiveViewerStatus.off);
+      await until(() => phone.isWaitingForViewer);
       expect(phone.activeRules, isEmpty);
+      expect(phone.allowsControl, isFalse);
       expect(phone.rulesNotice, contains('real server'));
     });
 

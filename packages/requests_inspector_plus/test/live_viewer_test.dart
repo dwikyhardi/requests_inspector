@@ -376,6 +376,30 @@ void main() {
       expect(find.widgetWithText(TextField, 'ABCD-EFGH'), findsOneWidget);
     });
 
+    testWidgets('all tabs have the same height on a small phone', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester);
+      InspectorController().showLiveViewer();
+      await tester.pumpAndSettle();
+      final heights = {
+        for (final title in ['All', 'Request Details', 'Computer'])
+          tester
+              .getSize(
+                find.ancestor(
+                  of: find.text(title),
+                  matching: find.byType(InkWell),
+                ),
+              )
+              .height,
+      };
+      expect(heights, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('it is not offered when the app turned it off', (tester) async {
       await show(tester, liveViewer: false);
       expect(find.byType(LiveViewerChip), findsNothing);

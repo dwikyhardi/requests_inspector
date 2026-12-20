@@ -127,7 +127,10 @@ class _SidebarState extends State<Sidebar> {
 
   Widget _source(BuildContext context, Source source) {
     final note = [
-      if (!source.isPhone) 'From a file' else if (!source.isOnline) 'Offline',
+      if (!source.isPhone)
+        source.id.startsWith('phone-') ? 'Disconnected' : 'From a file'
+      else if (!source.isOnline)
+        'Offline',
       if (source.pausesAnything) 'Pausing',
       if (source.dropped > 0) '${source.dropped} missing',
     ].join(', ');

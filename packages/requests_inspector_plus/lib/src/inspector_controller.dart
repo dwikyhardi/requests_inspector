@@ -91,11 +91,20 @@ class InspectorController extends ChangeNotifier {
   late final LiveViewer liveViewer = LiveViewer(
     isAllowed: _isLiveViewerAllowed,
     onSentAgain: addNewRequest,
-    // Only a phone gives each app its own temporary folder.
-    pairingFile: !kIsWeb && (Platform.isAndroid || Platform.isIOS)
-        ? File('${Directory.systemTemp.path}/requests_inspector_viewer.json')
-        : null,
+    pairingFile: _pairingFile(),
   );
+
+  /// In the folder for caches of this app: it stays when the app stops and is
+  /// not part of a backup. Only a phone gives each app its own.
+  static File? _pairingFile() {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return null;
+    final temporary = Directory.systemTemp;
+    // iOS empties the temporary folder, which is next to the one for caches.
+    final folder = Platform.isIOS
+        ? '${temporary.parent.path}/Library/Caches'
+        : temporary.path;
+    return File('$folder/requests_inspector_viewer.json');
+  }
 
   _LinkObserver? _linkObserver;
 

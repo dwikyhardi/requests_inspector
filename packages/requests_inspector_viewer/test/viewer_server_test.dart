@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:requests_inspector_viewer/src/certificate.dart';
+import 'package:requests_inspector_viewer/src/memory.dart';
 import 'package:requests_inspector_viewer/src/qr_code.dart';
 import 'package:requests_inspector_viewer/src/store.dart';
 import 'package:requests_inspector_viewer/src/viewer_server.dart';
@@ -161,6 +162,64 @@ void main() {
     });
   });
 
+  group('memory', () {
+    late File file;
+    setUp(() => file = File('${page.path}/settings/viewer/phones.json'));
+
+    KnownPhone phone(int number) => KnownPhone(
+      id: 'id$number',
+      name: 'Phone $number',
+      platform: 'test',
+      token: 'token$number',
+    );
+
+    test('keeps the key and the phones in a private place', () {
+      final first = Memory.open(file)..add(phone(1));
+      expect(first.error, isNull);
+      final second = Memory.open(file);
+      expect(second.certificate.fingerprint, first.certificate.fingerprint);
+      expect(second.phones.single.token, 'token1');
+      expect(second.phones.single.name, 'Phone 1');
+      if (!Platform.isWindows) {
+        expect(file.parent.statSync().mode & 0x1ff, 0x1c0); // 700
+      }
+      second.remove(second.phones.single);
+      expect(Memory.open(file).phones, isEmpty);
+    });
+
+    test('forgets the phone that was away longest when it is full', () {
+      final memory = Memory.open(file);
+      for (var i = 0; i < 100; i++) {
+        memory.add(phone(i));
+      }
+      memory
+        ..add(memory.phones.first)
+        ..add(phone(100));
+      expect(memory.phones, hasLength(100));
+      expect(memory.phones.map((phone) => phone.name), contains('Phone 0'));
+      expect(
+        memory.phones.map((phone) => phone.name),
+        isNot(contains('Phone 1')),
+      );
+    });
+
+    test('starts again when the file is damaged or can not be written', () {
+      final old = Memory.open(file)..add(phone(1));
+      file.writeAsStringSync('{"key": ');
+      final memory = Memory.open(file);
+      expect(memory.phones, isEmpty);
+      expect(
+        memory.certificate.fingerprint,
+        isNot(old.certificate.fingerprint),
+      );
+
+      // A file where the folder should be.
+      final blocked = Memory.open(File('${file.path}/phones.json'));
+      expect(blocked.error, isNotNull);
+      expect(blocked.certificate.fingerprint, isNotEmpty);
+    });
+  });
+
   group('phone', () {
     test('gets nothing without pairing', () async {
       expect((await send('GET', onPhone('/live'))).$1, 401);
@@ -251,7 +310,10 @@ void main() {
             '{"t":"request","number":1,"summary":{"method":7,"url":[]}}\n1\n2\n3\n4\n5\n6',
           ),
         );
-      expect(await socket.first, '{"t":"received","number":1}');
+      expect(
+        await socket.firstWhere((message) => !'$message'.contains('hello')),
+        '{"t":"received","number":1}',
+      );
       final (status, parts) = await send('GET', onPage('/api/requests/1'));
       expect((status, parts), (200, '1\n2\n3\n4\n5\n6'));
       await socket.close();

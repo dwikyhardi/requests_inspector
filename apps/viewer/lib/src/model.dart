@@ -211,6 +211,14 @@ class PairingInfo {
       expiresAt = DateTime.fromMillisecondsSinceEpoch(json['expiresAt'] as int),
       code = json['code'] as String,
       addresses = (json['addresses'] as List).cast(),
+      knownPhones = [
+        for (final phone in json['known'] as List)
+          (
+            id: phone['id'] as String,
+            name: phone['name'] as String,
+            isConnected: phone['isConnected'] as bool,
+          ),
+      ],
       qrRows = (json['qr'] as List).cast();
 
   final bool isOpen;
@@ -218,6 +226,9 @@ class PairingInfo {
   final DateTime expiresAt;
   final String code;
   final List<String> addresses;
+
+  /// The phones that connect without a code.
+  final List<({String id, String name, bool isConnected})> knownPhones;
   final List<String> qrRows;
 }
 
@@ -462,6 +473,8 @@ class ViewerModel extends ChangeNotifier {
   }
 
   void newCode() => _send({'t': 'newCode'});
+
+  void forgetPhone(String id) => _send({'t': 'forgetPhone', 'phone': id});
 
   void removePhone(Source source) =>
       _send({'t': 'removePhone', 'source': source.id});

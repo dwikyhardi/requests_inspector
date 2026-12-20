@@ -220,6 +220,9 @@ void main() {
       'code': 'AAAA-BBBB',
       'addresses': ['192.168.1.5:9394'],
       'qr': ['101', '010', '101'],
+      'known': [
+        {'id': 'k1', 'name': 'My phone', 'isConnected': false},
+      ],
     };
     for (final size in const [Size(1440, 900), Size(390, 820)]) {
       tester.view
@@ -235,6 +238,9 @@ void main() {
       expect(find.text('Connect a phone'), findsOneWidget);
       expect(find.text('AAAA-BBBB'), findsOneWidget);
       expect(find.text('No phone yet'), findsOneWidget);
+      await tester.ensureVisible(find.text('Forget'));
+      await tester.tap(find.text('Forget'));
+      expect(backend.sent.last, {'t': 'forgetPhone', 'phone': 'k1'});
       expect(tester.takeException(), isNull);
 
       // The phone went away: the button is in the bar.

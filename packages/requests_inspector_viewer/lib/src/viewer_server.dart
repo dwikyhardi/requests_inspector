@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
-import 'certificate.dart';
+import 'memory.dart';
 import 'pairing.dart';
 import 'store.dart';
 
@@ -25,10 +25,11 @@ class ViewerServer {
     this.computerName,
     this._pageFiles,
     this._store,
+    this.memory,
   );
 
   /// [phoneHost] is all interfaces, so that a phone can connect. Tests use the
-  /// loopback address.
+  /// loopback address. Without [memory], every start needs new codes.
   static Future<ViewerServer> start({
     int phonePort = 0,
     int pagePort = 0,
@@ -37,8 +38,10 @@ class ViewerServer {
     String? computerName,
     Pairing Function(String fingerprint)? createPairing,
     Store? store,
+    Memory? memory,
   }) async {
-    final certificate = ViewerCertificate.create();
+    memory ??= Memory.open(null);
+    final certificate = memory.certificate;
     final phoneServer = await HttpServer.bindSecure(
       phoneHost ?? InternetAddress.anyIPv4,
       phonePort,
@@ -61,6 +64,7 @@ class ViewerServer {
       cleanName(computerName ?? Platform.localHostname, 'computer'),
       page == null ? const {} : _listFiles(page),
       store ?? Store(),
+      memory,
     );
     phoneServer
       ..idleTimeout = const Duration(seconds: 30)
@@ -82,8 +86,15 @@ class ViewerServer {
   /// All files of the page by URL path. Nothing else can be requested.
   final Map<String, File> _pageFiles;
   final Store _store;
+
+  /// The phones that may connect without a code.
+  final Memory memory;
   final _key = _randomToken();
 
+  /// Tells a phone that the viewer was started again.
+  final _run = _randomToken();
+
+  /// The phones of this run that did not disconnect, by the id of their source.
   final _phones = <String, _Phone>{};
   final _sessions = <String, String>{};
   final _pages = <WebSocket>{};
@@ -95,9 +106,8 @@ class ViewerServer {
   /// Called when a phone connects or leaves, or a new code is made.
   void Function(String message)? onEvent;
 
-  int get phonePort => _phoneServer.port;
-
-  int get pagePort => _pageServer.port;
+  late final int phonePort = _phoneServer.port;
+  late final int pagePort = _pageServer.port;
 
   Uri get pageUrl => Uri(
     scheme: 'http',
@@ -130,14 +140,22 @@ class ViewerServer {
 
   Future<void> close() async {
     _newEntriesTimer?.cancel();
-    for (final phone in _phones.values) {
-      // The next start has another certificate, so waiting for it is useless.
-      phone.send({'t': 'bye'});
-      unawaited(phone.socket?.close());
-    }
     for (final page in _pages) {
       unawaited(page.close());
     }
+    // The phones still disconnect after this, and nobody needs to see it.
+    _pages.clear();
+    final online = [
+      for (final phone in _phones.values)
+        if (phone.socket != null) phone,
+    ];
+    for (final phone in online) {
+      phone.send({'t': 'closing'});
+      unawaited(phone.socket!.close());
+    }
+    // Until they answered, so that the message is not lost.
+    await Future.wait([for (final phone in online) phone.gone.future])
+        .timeout(const Duration(seconds: 1), onTimeout: () => const []);
     await Future.wait([
       _phoneServer.close(force: true),
       _pageServer.close(force: true),
@@ -201,35 +219,71 @@ class ViewerServer {
       });
     }
 
-    final name = cleanName(json['name'], 'phone');
-    final names = {for (final phone in _phones.values) phone.name};
-    var uniqueName = name;
-    for (var i = 2; names.contains(uniqueName); i++) {
-      uniqueName = '$name $i';
-    }
-    final phone = _Phone(
-      id: 'phone-${++_lastSource}',
-      name: uniqueName,
+    // The same phone with a new code, and not a second one.
+    if (_knownWith(json['previous']) case final previous?) _forget(previous);
+    final known = KnownPhone(
+      id: _randomToken(),
+      name: cleanName(json['name'], 'phone'),
       platform: cleanName(json['platform'], ''),
       token: _randomToken(),
     );
-    _phones[phone.id] = phone;
+    memory.add(known);
+    final phone = _arrive(known);
     onEvent?.call('${phone.name} paired');
     _broadcast(_sourcesMessage());
+    _broadcast(_pairingMessage());
     await _reply(request, HttpStatus.ok, {
-      'token': phone.token,
+      'token': known.token,
       'computer': computerName,
     });
   }
 
+  KnownPhone? _knownWith(Object? token) =>
+      memory.phones.where((phone) => phone.token == token).firstOrNull;
+
+  /// Shows [known] on the page, in the place it had before.
+  _Phone _arrive(KnownPhone known) {
+    final id = known.source ??= 'phone-${++_lastSource}';
+    _sessions.remove(id);
+    final phone = _phones[id] = _Phone(id: id, known: known);
+    phone.name = _uniqueName(phone);
+    return phone;
+  }
+
+  String _uniqueName(_Phone phone) {
+    final names = {
+      for (final other in _phones.values)
+        if (other != phone) other.name,
+    };
+    var name = phone.known.name;
+    for (var i = 2; names.contains(name); i++) {
+      name = '${phone.known.name} $i';
+    }
+    return name;
+  }
+
   Future<void> _connectPhone(HttpRequest request) async {
-    final header = request.headers.value(HttpHeaders.authorizationHeader);
-    final phone = _phones.values
-        .where((phone) => header == 'Bearer ${phone.token}')
-        .firstOrNull;
-    if (phone == null) return _reply(request, HttpStatus.unauthorized);
+    final header = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+    final known = header.startsWith('Bearer ')
+        ? _knownWith(header.substring(7))
+        : null;
+    if (known == null) return _reply(request, HttpStatus.unauthorized);
+    var phone = _phones[known.source];
+    if (phone == null) {
+      if (_phones.length >= _maxPhones) {
+        return _reply(request, HttpStatus.serviceUnavailable);
+      }
+      phone = _arrive(known);
+      onEvent?.call('${phone.name} connected');
+    }
+    // It can have another name since the last time.
+    final name = Uri.decodeComponent(request.headers.value('x-name') ?? '');
+    known.name = cleanName(name, known.name);
+    phone.name = _uniqueName(phone);
+    memory.add(known);
 
     final appRun = request.headers.value('x-app-run');
+    final confirmed = int.parse(request.headers.value('x-confirmed') ?? '0');
     final socket = await WebSocketTransformer.upgrade(
       request,
       compression: CompressionOptions.compressionOff,
@@ -241,22 +295,28 @@ class ViewerServer {
     if (phone.appRun != appRun) {
       phone
         ..appRun = appRun
-        ..lastNumber = 0;
+        ..lastNumber = confirmed;
     }
+    phone.send({'t': 'hello', 'run': _run});
     // The phone continued them when the previous connection ended.
     _dropPaused(phone);
+    final connected = phone;
+    final gone = phone.gone = Completer<void>();
     socket.listen(
-      (message) => _onPhoneMessage(phone, socket, message),
+      (message) => _onPhoneMessage(connected, socket, message),
       onError: (_) {},
       onDone: () {
-        if (!identical(phone.socket, socket)) return;
-        phone.socket = null;
-        _dropPaused(phone);
-        _failCommands(phone);
+        gone.complete();
+        if (!identical(connected.socket, socket)) return;
+        connected.socket = null;
+        _dropPaused(connected);
+        _failCommands(connected);
         _broadcast(_sourcesMessage());
+        _broadcast(_pairingMessage());
       },
     );
     _broadcast(_sourcesMessage());
+    _broadcast(_pairingMessage());
   }
 
   void _onPhoneMessage(_Phone phone, WebSocket socket, dynamic data) {
@@ -290,6 +350,9 @@ class ViewerServer {
           command?.answer(message['error'] as String?, message['data']);
         case 'bye':
           _removePhone(phone, tellPhone: false);
+        case 'forget':
+          _removePhone(phone, tellPhone: false);
+          _forget(phone.known);
       }
     } catch (_) {
       // Not a message of this protocol. A phone can not break the viewer.
@@ -401,7 +464,17 @@ class ViewerServer {
     _sessions[phone.id] = phone.name;
     _dropEmptySessions();
     _broadcast(_sourcesMessage());
+    _broadcast(_pairingMessage());
     onEvent?.call('${phone.name} disconnected');
+  }
+
+  /// The phone needs a code to connect again.
+  void _forget(KnownPhone known) {
+    if (_phones[known.source] case final phone?) {
+      _removePhone(phone, tellPhone: true);
+    }
+    memory.remove(known);
+    _broadcast(_pairingMessage());
   }
 
   void _dropEmptySessions() {
@@ -604,6 +677,14 @@ class ViewerServer {
       'addresses': [for (final address in addresses) '$address:$phonePort'],
       'link': '${pairingLink(address)}',
       'qr': drawQrCode?.call('${pairingLink(address)}') ?? const <String>[],
+      'known': [
+        for (final known in memory.phones.reversed)
+          {
+            'id': known.id,
+            'name': _phones[known.source]?.name ?? known.name,
+            'isConnected': _phones[known.source]?.socket != null,
+          },
+      ],
     };
   }
 
@@ -670,6 +751,11 @@ class ViewerServer {
         case 'removePhone':
           final phone = _phones[message['source']];
           if (phone != null) _removePhone(phone, tellPhone: true);
+        case 'forgetPhone':
+          memory.phones
+              .where((known) => known.id == message['phone'])
+              .toList()
+              .forEach(_forget);
         case 'pause':
           _controlled(message['source'])
               .send({'t': 'pause', 'settings': message['settings']});
@@ -731,7 +817,8 @@ class ViewerServer {
     final phone = _controlled(entry.source);
     if (phone.appRun != entry.appRun) {
       throw const _Refused(
-        'The app was restarted and no longer has this request.',
+        'The app was restarted or disconnected since this request, so it can '
+        'not send it again.',
       );
     }
     return (phone, number);
@@ -868,19 +955,18 @@ class ViewerServer {
 }
 
 class _Phone {
-  _Phone({
-    required this.id,
-    required this.name,
-    required this.platform,
-    required this.token,
-  });
+  _Phone({required this.id, required this.known}) : name = known.name;
 
   final String id;
-  final String name;
-  final String platform;
-  final String token;
+  final KnownPhone known;
+
+  /// With a number when several phones have the same name.
+  String name;
   final paused = <int, _PausedRequest>{};
   WebSocket? socket;
+
+  /// Done when the other side of [socket] closed it too.
+  Completer<void> gone = Completer();
   String? appRun;
   int lastNumber = 0;
   int dropped = 0;
@@ -896,7 +982,7 @@ class _Phone {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
-    'platform': platform,
+    'platform': known.platform,
     'isPhone': true,
     'isOnline': socket != null,
     'control': control,

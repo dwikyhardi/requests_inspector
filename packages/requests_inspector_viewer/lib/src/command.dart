@@ -5,6 +5,7 @@ import 'dart:isolate';
 
 import 'package:args/args.dart';
 
+import 'memory.dart';
 import 'network.dart';
 import 'qr_code.dart';
 import 'viewer_server.dart';
@@ -30,6 +31,13 @@ final _options = ArgParser()
     help: 'Address of this computer to show in the QR code.',
   )
   ..addFlag('open', defaultsTo: true, help: 'Open the page in the browser.')
+  ..addFlag(
+    'forget-phones',
+    negatable: false,
+    help:
+        'Forget all phones and make a new key.\n'
+        'Every phone needs a code again.',
+  )
   ..addFlag('help', abbr: 'h', negatable: false, help: 'Show this text.');
 
 /// Runs the viewer until it is stopped. Returns the exit code.
@@ -66,9 +74,13 @@ Future<int> run(List<String> arguments) async {
     return 70;
   }
 
+  final memoryFile = Memory.defaultFile();
+  if (options.flag('forget-phones') && (memoryFile?.existsSync() ?? false)) {
+    memoryFile!.deleteSync();
+  }
   final ViewerServer server;
   try {
-    server = await _start(page, phonePort, pagePort);
+    server = await _start(page, phonePort, pagePort, Memory.open(memoryFile));
   } on SocketException catch (error) {
     stderr.writeln(
       'Can not listen on port ${error.port}: '
@@ -144,6 +156,7 @@ Future<ViewerServer> _start(
   Directory page,
   int? phonePort,
   int? pagePort,
+  Memory memory,
 ) async {
   Future<bool> isFree(InternetAddress address, int port) async {
     try {
@@ -156,6 +169,7 @@ Future<ViewerServer> _start(
 
   return ViewerServer.start(
     page: page,
+    memory: memory,
     phonePort:
         phonePort ??
         (await isFree(InternetAddress.anyIPv4, _defaultPhonePort)
@@ -184,6 +198,17 @@ void _printWelcome(ViewerServer server) {
     '  ${server.pageUrl}\n',
   );
   _printCode(server);
+  if (server.memory.error case final error?) {
+    stdout.writeln(
+      'Phones need a new code after the next start, because they can not be '
+      'remembered: $error\n',
+    );
+  } else if (server.memory.phones.isNotEmpty) {
+    stdout.writeln(
+      'Phones that connected before do not need a code. Start with '
+      '--forget-phones to end that.\n',
+    );
+  }
   stdout.writeln(
     stdin.hasTerminal ? 'Enter: new code   q: stop\n' : 'Ctrl+C: stop\n',
   );

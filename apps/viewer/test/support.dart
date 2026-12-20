@@ -99,7 +99,13 @@ class Network {
 
   Future<void> _connect(Socket phone) async {
     if (_isDown) return phone.destroy();
-    final viewer = await Socket.connect('127.0.0.1', _target);
+    final Socket viewer;
+    try {
+      viewer = await Socket.connect('127.0.0.1', _target);
+    } on SocketException {
+      // The viewer was stopped.
+      return phone.destroy();
+    }
     _sockets.addAll([phone, viewer]);
     void join(Socket from, Socket to) => from.listen(
       (bytes) {

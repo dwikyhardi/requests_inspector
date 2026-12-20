@@ -313,10 +313,20 @@ class Inspector extends StatelessWidget {
         isDarkMode: isDarkMode,
         showLiveViewer: selectedTab == InspectorController.liveViewerTab ||
             viewer.status != LiveViewerStatus.off,
-        liveViewerTitle: switch (viewer.status) {
-          LiveViewerStatus.connected => 'Computer (connected)',
-          LiveViewerStatus.reconnecting => 'Computer (offline)',
-          _ => 'Computer',
+        liveViewerIcon: switch (viewer.status) {
+          LiveViewerStatus.connected => const Icon(
+              Icons.computer,
+              size: 16.0,
+              color: Colors.green,
+              semanticLabel: 'Connected',
+            ),
+          LiveViewerStatus.reconnecting => const Icon(
+              Icons.sync_problem,
+              size: 16.0,
+              color: Colors.orange,
+              semanticLabel: 'Reconnecting',
+            ),
+          _ => null,
         },
       ),
     );
@@ -326,10 +336,11 @@ class Inspector extends StatelessWidget {
     required int selectedTab,
     required bool isDarkMode,
     required bool showLiveViewer,
-    required String liveViewerTitle,
+    required Widget? liveViewerIcon,
   }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final tabs = Row(
+      // The same height for all tabs, also when one title needs two lines.
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildTabItem(
           title: 'All',
@@ -347,7 +358,8 @@ class Inspector extends StatelessWidget {
         ),
         if (showLiveViewer)
           _buildTabItem(
-            title: liveViewerTitle,
+            title: 'Computer',
+            icon: liveViewerIcon,
             isDarkMode: isDarkMode,
             isSelected: selectedTab == InspectorController.liveViewerTab,
             isLeft: false,
@@ -356,6 +368,7 @@ class Inspector extends StatelessWidget {
           ),
       ],
     );
+    return IntrinsicHeight(child: tabs);
   }
 
   Widget _buildTabItem({
@@ -364,26 +377,36 @@ class Inspector extends StatelessWidget {
     required bool isDarkMode,
     required bool isLeft,
     required VoidCallback onTap,
+    Widget? icon,
   }) {
     return Expanded(
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(12.0),
+          padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 12.0),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isDarkMode
                 ? (isSelected ? Colors.white : Colors.black87)
                 : (isSelected ? Colors.black87 : Colors.white),
           ),
-          child: Text(
-            title,
-            style: TextStyle(
-              color: isDarkMode
-                  ? (isSelected ? Colors.black87 : Colors.white)
-                  : (isSelected ? Colors.white : Colors.black87),
-              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w300,
-            ),
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6.0,
+            children: [
+              if (icon != null) icon,
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isDarkMode
+                      ? (isSelected ? Colors.black87 : Colors.white)
+                      : (isSelected ? Colors.white : Colors.black87),
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w300,
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -19,18 +19,24 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
   final _name = TextEditingController();
   String? _error;
 
+  /// Shows the form although the phone remembers a computer.
+  bool _isEditing = false;
+
   LiveViewer get _viewer => InspectorController().liveViewer;
 
   @override
   void initState() {
     super.initState();
     InspectorController().addListener(_useLink);
+    _viewer.addListener(_fillFromSaved);
+    _fillFromSaved();
     _useLink();
   }
 
   @override
   void dispose() {
     InspectorController().removeListener(_useLink);
+    _viewer.removeListener(_fillFromSaved);
     _address.dispose();
     _code.dispose();
     _name.dispose();
@@ -44,11 +50,18 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
     _fillFrom(link);
   }
 
+  /// So that nobody has to type the address and the name twice.
+  void _fillFromSaved() {
+    if (_address.text.isEmpty) _address.text = _viewer.savedAddress ?? '';
+    if (_name.text.isEmpty) _name.text = _viewer.savedPhoneName ?? '';
+  }
+
   void _fillFrom(String link) {
     try {
       final (:address, :code) = LiveViewer.parseLink(link);
       _address.text = address;
       _code.text = code;
+      _isEditing = true;
     } on LiveViewerException catch (error) {
       _error = error.message;
     }
@@ -56,17 +69,43 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
 
   Future<void> _connect() async {
     FocusScope.of(context).unfocus();
+    await _run(
+      () => _code.text.trim().isEmpty && _viewer.canReconnect
+          ? _viewer.reconnect(address: _address.text, phoneName: _name.text)
+          : _viewer.connect(
+              address: _address.text,
+              code: _code.text,
+              phoneName: _name.text,
+            ),
+    );
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
     setState(() => _error = null);
     try {
-      await _viewer.connect(
-        address: _address.text,
-        code: _code.text,
-        phoneName: _name.text,
-      );
-      if (mounted) _code.clear();
+      await action();
+      if (!mounted) return;
+      _code.clear();
+      setState(() => _isEditing = false);
     } on LiveViewerException catch (error) {
       if (mounted) setState(() => _error = error.message);
     }
+  }
+
+  void _edit() {
+    _address.text = _viewer.savedAddress ?? '';
+    _name.text = _viewer.savedPhoneName ?? '';
+    _code.clear();
+    setState(() {
+      _error = null;
+      _isEditing = true;
+    });
+  }
+
+  void _forget() {
+    _address.clear();
+    _name.clear();
+    _run(_viewer.forget);
   }
 
   @override
@@ -81,7 +120,9 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
             const SizedBox(height: 16.0),
           ],
           ...switch (_viewer.status) {
-            LiveViewerStatus.off || LiveViewerStatus.connecting => _buildForm(),
+            _ when _isEditing => _buildForm(),
+            LiveViewerStatus.off || LiveViewerStatus.connecting =>
+              _viewer.canReconnect ? _buildSaved() : _buildForm(),
             _ => _buildConnection(),
           },
         ],
@@ -89,9 +130,56 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
     );
   }
 
-  List<Widget> _buildForm() {
-    final isConnecting = _viewer.status == LiveViewerStatus.connecting;
+  bool get _isConnecting => _viewer.status == LiveViewerStatus.connecting;
+
+  Widget _buildError() {
     final error = _error ?? _viewer.error;
+    if (error == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12.0),
+      child: Text(
+        error,
+        style: TextStyle(
+          color: widget.isDarkMode ? Colors.red[300] : Colors.red[800],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTextButton(String text, VoidCallback onPressed) => TextButton(
+    style: TextButton.styleFrom(
+      foregroundColor: widget.isDarkMode ? Colors.white : Colors.black87,
+    ),
+    onPressed: _isConnecting ? null : onPressed,
+    child: Text(text),
+  );
+
+  /// The computer this phone remembers.
+  List<Widget> _buildSaved() {
+    final name = _viewer.savedPhoneName ?? '';
+    return [
+      Text(
+        'Not connected to ${_viewer.computerName}',
+        style: const TextStyle(fontSize: 18.0, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 8.0),
+      Text('Address: ${_viewer.savedAddress}'),
+      if (name.isNotEmpty) Text('Name of this phone: $name'),
+      const SizedBox(height: 16.0),
+      _buildError(),
+      ElevatedButton(
+        style: _buttonStyle,
+        onPressed: _isConnecting ? null : () => _run(_viewer.reconnect),
+        child: Text(_isConnecting ? 'Connecting…' : 'Reconnect'),
+      ),
+      _buildTextButton('Edit', _edit),
+      _buildTextButton('Forget this computer', _forget),
+    ];
+  }
+
+  List<Widget> _buildForm() {
+    final isConnecting = _isConnecting;
+    final canReconnect = _viewer.canReconnect;
     return [
       const Text(
         'See these requests live on a computer',
@@ -127,10 +215,10 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
         autocorrect: false,
         enableSuggestions: false,
         textCapitalization: TextCapitalization.characters,
-        decoration: const InputDecoration(
-          labelText: 'Code',
+        decoration: InputDecoration(
+          labelText: canReconnect ? 'Code, only for another computer' : 'Code',
           hintText: 'XXXX-XXXX-XXXX-XXXX-XXXX',
-          border: OutlineInputBorder(),
+          border: const OutlineInputBorder(),
         ),
         onSubmitted: (_) => _connect(),
       ),
@@ -144,26 +232,20 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
           border: OutlineInputBorder(),
         ),
       ),
-      if (error != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: Text(
-            error,
-            style: TextStyle(
-              color: widget.isDarkMode ? Colors.red[300] : Colors.red[800],
-            ),
-          ),
-        ),
+      _buildError(),
       ElevatedButton(
         style: _buttonStyle,
         onPressed: isConnecting ? null : _connect,
         child: Text(isConnecting ? 'Connecting…' : 'Connect'),
       ),
+      if (_isEditing && canReconnect)
+        _buildTextButton('Cancel', () => setState(() => _isEditing = false)),
     ];
   }
 
   List<Widget> _buildConnection() {
     final isConnected = _viewer.isConnected;
+    final isWaiting = _viewer.isWaitingForViewer;
     final dropped = _viewer.droppedCount;
     return [
       Row(
@@ -177,6 +259,8 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
             child: Text(
               isConnected
                   ? 'Connected to ${_viewer.computerName}'
+                  : isWaiting
+                  ? 'Waiting for ${_viewer.computerName}'
                   : 'Reconnecting to ${_viewer.computerName}…',
               style: const TextStyle(
                 fontSize: 18.0,
@@ -193,6 +277,8 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
             : '${_viewer.waitingCount} requests are waiting. They are sent when '
                   'the computer can be reached again.',
       ),
+      if (isWaiting)
+        const Text('Start requests_inspector_viewer there to connect.'),
       if (dropped > 0)
         Text(
           '$dropped older requests were dropped, because only '
@@ -240,6 +326,7 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
         onPressed: _viewer.disconnect,
         child: const Text('Disconnect'),
       ),
+      _buildTextButton('Edit', _edit),
     ];
   }
 
@@ -252,9 +339,32 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
 const _changedColor = Color(0xFFC77DBB);
 
 /// Shows on top of the app that its requests go to a computer, or are changed
-/// by it.
-class LiveViewerChip extends StatelessWidget {
+/// by it. The person can move it, and hide it while nothing is changed.
+class LiveViewerChip extends StatefulWidget {
   const LiveViewerChip({super.key});
+
+  @override
+  State<LiveViewerChip> createState() => _LiveViewerChipState();
+}
+
+class _LiveViewerChipState extends State<LiveViewerChip> {
+  final _chip = GlobalKey();
+
+  /// From -1 to 1, so it stays on the screen when the phone is turned.
+  Alignment _position = Alignment.bottomLeft;
+  bool _isHidden = false;
+
+  void _move(Offset delta, Size space) {
+    final free = space - _chip.currentContext!.size! as Offset;
+    double moved(double from, double by, double free) =>
+        free <= 0 ? from : (from + by * 2 / free).clamp(-1.0, 1.0);
+    setState(() {
+      _position = Alignment(
+        moved(_position.x, delta.dx, free.dx),
+        moved(_position.y, delta.dy, free.dy),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -262,36 +372,50 @@ class LiveViewerChip extends StatelessWidget {
     return ListenableBuilder(
       listenable: viewer,
       builder: (context, _) {
+        final isOff =
+            !viewer.isConnected &&
+            viewer.status != LiveViewerStatus.reconnecting;
+        // A new connection shows it again.
+        if (isOff) _isHidden = false;
+        final isChanging =
+            viewer.activeRules.isNotEmpty || viewer.pausedCount > 0;
         final isShown =
-            viewer.isConnected ||
-            viewer.status == LiveViewerStatus.reconnecting;
+            !isOff && !viewer.isWaitingForViewer && (isChanging || !_isHidden);
         final notice = viewer.rulesNotice;
         if (!isShown && notice == null) return const SizedBox.shrink();
         return SafeArea(
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            child: Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: DefaultTextStyle(
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13.0,
-                  decoration: TextDecoration.none,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8.0,
-                  children: [
-                    if (notice != null)
-                      _RulesNotice(
-                        notice: notice,
-                        onClose: viewer.dismissRulesNotice,
+          minimum: const EdgeInsets.all(8.0),
+          child: DefaultTextStyle(
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13.0,
+              decoration: TextDecoration.none,
+            ),
+            child: Stack(
+              children: [
+                if (isShown)
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (context, space) => Align(
+                        alignment: _position,
+                        child: GestureDetector(
+                          key: _chip,
+                          onPanUpdate: (details) =>
+                              _move(details.delta, space.biggest),
+                          child: _buildChip(viewer, isChanging: isChanging),
+                        ),
                       ),
-                    if (isShown) _buildChip(viewer),
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+                if (notice != null)
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _RulesNotice(
+                      notice: notice,
+                      onClose: viewer.dismissRulesNotice,
+                    ),
+                  ),
+              ],
             ),
           ),
         );
@@ -299,7 +423,7 @@ class LiveViewerChip extends StatelessWidget {
     );
   }
 
-  Widget _buildChip(LiveViewer viewer) {
+  Widget _buildChip(LiveViewer viewer, {required bool isChanging}) {
     final isConnected = viewer.isConnected;
     final hasRules = viewer.activeRules.isNotEmpty;
     final text = viewer.pausedCount > 0
@@ -311,7 +435,8 @@ class LiveViewerChip extends StatelessWidget {
         : 'Reconnecting to ${viewer.computerName}';
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xE6202020),
+        // Lets the app shine through, unless what it shows may not be real.
+        color: Color(isChanging ? 0xE6202020 : 0x80202020),
         borderRadius: BorderRadius.circular(20.0),
         border: Border.all(
           color: hasRules
@@ -327,7 +452,12 @@ class LiveViewerChip extends StatelessWidget {
         children: [
           _ChipButton(
             onTap: InspectorController().showLiveViewer,
-            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+            padding: EdgeInsets.fromLTRB(
+              14,
+              12,
+              isChanging && !hasRules ? 14 : 6,
+              12,
+            ),
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: hasRules ? 160.0 : 220.0),
               child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -345,10 +475,10 @@ class LiveViewerChip extends StatelessWidget {
                 ),
               ),
             )
-          else
+          else if (!isChanging)
             _ChipButton(
-              onTap: viewer.disconnect,
-              label: 'Disconnect from the computer',
+              onTap: () => setState(() => _isHidden = true),
+              label: 'Hide',
               padding: const EdgeInsets.fromLTRB(6, 10, 14, 10),
               child: const Icon(Icons.close, size: 20.0, color: Colors.white),
             ),

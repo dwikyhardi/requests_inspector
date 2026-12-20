@@ -106,6 +106,34 @@ class PairingPanel extends StatelessWidget {
                       onPressed: model.newCode,
                       child: const Text('New code'),
                     ),
+                    if (pairing.knownPhones.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      const _Label('Phones that need no code'),
+                      for (final phone in pairing.knownPhones)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                phone.isConnected
+                                    ? '${phone.name} (connected)'
+                                    : phone.name,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => model.forgetPhone(phone.id),
+                              child: Text(
+                                'Forget',
+                                semanticsLabel: 'Forget ${phone.name}',
+                              ),
+                            ),
+                          ],
+                        ),
+                      const Text(
+                        'On the phone, "Reconnect" is enough. The address and '
+                        'the name can be changed there too.',
+                        style: smallText,
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -298,8 +298,15 @@ requests_inspector_viewer
 
 In the app, open the inspector, choose **Show on a computer** in its menu (⋮),
 type the address and the code the command shows, and press **Connect**. Nothing is
-sent before that. While a computer is connected, the app shows it at the bottom of
-the screen with a button to disconnect.
+sent before that. While a computer is connected, the app shows a small label. Drag
+it out of the way or hide it with ×. Tap it for the **Computer** tab, where you can
+disconnect. A hidden label comes back with the next connection, and while the
+computer changes requests.
+
+The code is needed once. After that the phone connects by itself when the app or
+the command starts again. After **Disconnect** it waits until you press
+**Reconnect**. **Edit** changes the address of the computer and the name of the
+phone, and **Forget this computer** ends it for good.
 
 The computer gets what the inspector shows, over an encrypted connection: masked
 values if you use a `SensitiveDataMasker`, and otherwise the real ones. It can only
@@ -348,7 +355,8 @@ try {
 } on LiveViewerException catch (error) {
   print(error.message);
 }
-// viewer.status, viewer.disconnect(), viewer.allowsControl = true
+// viewer.status, viewer.allowsControl = true
+// viewer.disconnect(), viewer.reconnect(), viewer.forget()
 ```
 
 `LiveViewer` is a `ChangeNotifier`, so you can listen to it.
@@ -408,9 +416,10 @@ asking.
 | Windows, Linux | Nothing. |
 | Web | Not supported: a browser does not let the app check that it talks to the right computer. |
 
-On Android and iOS the app remembers the pairing for up to 12 hours, so it
-connects again after the system stopped it in the background. Disconnecting
-forgets it. **Control from computer** is always off again after a restart.
+Only Android and iOS apps remember the computer after a restart of the app, in
+their folder for caches. When the system clears that folder, the phone needs a code
+again. **Control from computer** is always off again after a restart of the app or
+of the command.
 
 The [README of the viewer](https://pub.dev/packages/requests_inspector_viewer)
 describes the page, its limits and how the connection is protected.
