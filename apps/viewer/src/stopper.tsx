@@ -31,7 +31,7 @@ function Stopper({ source, onClose }: { source: Source; onClose: () => void }) {
       </>}
     >
       <div className="dialog-form">
-        <p>A paused request waits for you. After one minute without an answer it continues unchanged.</p>
+        <p>A paused request waits for you. After one minute without an answer it continues unchanged. Nothing is paused while no page of the viewer is open.</p>
         <div className="switch-list">
           <Switch checked={requests} onCheck={setRequests}>Pause requests before they are sent</Switch>
           <Switch checked={responses} onCheck={setResponses}>Pause responses before the app gets them</Switch>

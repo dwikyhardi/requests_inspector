@@ -153,7 +153,8 @@ start switched off. Such a file can hold secrets from the responses you faked.
   the viewer always asks first and never repeats anything by itself.
 - **A paused request never blocks the app for good.** It continues unchanged after
   60 seconds without an answer (5 minutes once you open it for editing), when the
-  connection is lost, or when control is turned off.
+  connection is lost, when control is turned off, or when the last page of the
+  viewer is closed. Nothing is paused while no page is open.
 - **Short interruptions do not matter.** The phone connects again by itself and
   sends what was missed. It keeps up to 1,000 requests; when it has to drop older
   ones, both sides say how many.

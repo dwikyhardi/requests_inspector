@@ -298,7 +298,8 @@ class ViewerServer {
         ..appRun = appRun
         ..lastNumber = confirmed;
     }
-    phone.send({'t': 'hello', 'run': _run});
+    // Without a page nobody can answer, so the phone must not pause.
+    phone.send({'t': 'hello', 'run': _run, 'watched': _pages.isNotEmpty});
     // The phone continued them when the previous connection ended.
     _dropPaused(phone);
     final connected = phone;
@@ -630,12 +631,22 @@ class ViewerServer {
       compression: CompressionOptions.compressionOff,
     );
     _pages.add(page);
+    if (_pages.length == 1) _tellWatched();
     page.listen(
       (message) => _onPageMessage(page, message),
       onError: (_) {},
-      onDone: () => _pages.remove(page),
+      onDone: () {
+        if (_pages.remove(page) && _pages.isEmpty) _tellWatched();
+      },
     );
     _sendAll(page);
+  }
+
+  /// Tells the phones whether a page is open that can answer a paused request.
+  void _tellWatched() {
+    for (final phone in _phones.values) {
+      phone.send({'t': 'watched', 'watched': _pages.isNotEmpty});
+    }
   }
 
   void _sendAll(WebSocket page) {

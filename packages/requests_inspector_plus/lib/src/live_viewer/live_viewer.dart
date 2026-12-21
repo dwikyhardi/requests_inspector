@@ -126,6 +126,10 @@ class LiveViewer extends ChangeNotifier {
 
   bool _allowsControl = false;
   _PauseSettings _pauseSettings = const _PauseSettings();
+
+  /// Whether a page of the viewer is open, so that somebody can answer a paused
+  /// request. Without one, a request would only wait for [answerTimeout].
+  bool _isWatched = false;
   final _paused = <int, _Paused<Object?>>{};
   int _lastPauseId = 0;
 
@@ -508,6 +512,7 @@ class LiveViewer extends ChangeNotifier {
   void _onClosed(WebSocket socket) {
     if (!identical(socket, _socket)) return;
     _socket = null;
+    _isWatched = false;
     _releasePaused('the connection was lost');
     if (_rules.isNotEmpty) {
       _rulesEnd = DateTime.now().add(ruleGracePeriod);
@@ -539,6 +544,7 @@ class LiveViewer extends ChangeNotifier {
     _pairing = null;
     final socket = _socket;
     _socket = null;
+    _isWatched = false;
     socket?.close();
     _queue.clear();
     _sentInQueue = 0;
@@ -703,6 +709,9 @@ class LiveViewer extends ChangeNotifier {
             notifyListeners();
           }
           _viewerRun = message['run'];
+          _onWatched(message);
+        case 'watched':
+          _onWatched(message);
         case 'closing':
           _endControl(
             'the viewer was closed',
@@ -866,7 +875,13 @@ class LiveViewer extends ChangeNotifier {
         urlPattern: _pauseSettings.url,
       ).shouldStop(shown);
 
-  bool get _canPause => _socket != null && _allowsControl;
+  bool get _canPause => _socket != null && _allowsControl && _isWatched;
+
+  void _onWatched(Map<String, dynamic> message) {
+    _isWatched = message['watched'] == true;
+    if (!_isWatched) _releasePaused('the viewer page was closed');
+    notifyListeners();
+  }
 
   /// Waits for the computer. The result is what [apply] made of the edits, or
   /// `null` to continue unchanged: nobody answered in time, the connection was

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1010,6 +1011,36 @@ void main() {
       // While offline nothing is paused either.
       await dio.get('/offline');
       expect(api.received, hasLength(4));
+    });
+
+    test('nothing waits while no page is open to answer', () async {
+      await start({'requests': true});
+      var mostPaused = 0;
+      void count() => mostPaused = max(mostPaused, phone.pausedCount);
+      final held = dio.get('/held');
+      await until(() => page.paused.isNotEmpty);
+
+      await page.close();
+      await held;
+      expect(phone.pausedCount, 0);
+      await until(() => !phone.pausesRequests);
+      phone.addListener(count);
+      // Before, each of these waited a minute for nobody.
+      await Future.wait([for (var i = 0; i < 3; i++) dio.get('/unwatched')]);
+      phone.removeListener(count);
+      expect(mostPaused, 0);
+      expect(api.received, hasLength(4));
+
+      // The settings are still there for the next page.
+      page = await TestPage.open(server);
+      await until(() => phone.pausesRequests);
+      final again = dio.get('/again');
+      await until(() => page.paused.isNotEmpty);
+      expect(
+        await page.command({'t': 'resume', 'key': page.paused.single['key']}),
+        isNull,
+      );
+      await again;
     });
 
     test('turning control off lets everything continue', () async {
