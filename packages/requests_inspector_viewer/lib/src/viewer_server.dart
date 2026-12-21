@@ -311,6 +311,8 @@ class ViewerServer {
       'run': _run,
       'watched': _pages.isNotEmpty,
       'bodies': true,
+      // A large frame may come packed, marked by a first byte 0.
+      'zlib': true,
     });
     // The phone continued them when the previous connection ended.
     _dropPaused(phone);
@@ -338,7 +340,7 @@ class ViewerServer {
     if (!identical(phone.socket, socket)) return;
     try {
       if (data is Uint8List) {
-        final (header, parts) = splitFrame(data);
+        final (header, parts) = splitFrame(unpackFrame(data));
         final summary = cleanSummary(header['summary'] as Map<String, dynamic>);
         switch (header['t']) {
           case 'request':

@@ -150,6 +150,9 @@ class LiveViewer extends ChangeNotifier {
   /// Whether the viewer asks for a large body when somebody opens it, so that
   /// it can stay on the phone until then. Older viewers do not.
   bool _asksForBodies = false;
+
+  /// Whether the viewer reads frames packed with zlib. Older viewers do not.
+  bool _takesZlib = false;
   final _paused = <int, _Paused<Object?>>{};
   int _lastPauseId = 0;
 
@@ -488,7 +491,8 @@ class LiveViewer extends ChangeNotifier {
           // Other letters are not allowed in a header.
           'x-name': Uri.encodeComponent(pairing.phoneName),
         },
-        // Compressing a large body takes longer than sending it.
+        // That would compress on the main isolate; `encodeFrame` packs large
+        // frames in the helper isolate instead.
         compression: CompressionOptions.compressionOff,
         customClient: client,
       ).timeout(const Duration(seconds: 15));
@@ -730,6 +734,7 @@ class LiveViewer extends ChangeNotifier {
             },
             next.details,
             onPhone: _asksForBodies,
+            zlib: _takesZlib,
           );
         } catch (error) {
           // A remote problem may never hurt the app: show it as the body.
@@ -773,7 +778,11 @@ class LiveViewer extends ChangeNotifier {
     }
     Uint8List frame;
     try {
-      frame = await encodeFrame({'t': 'body', 'number': number}, details);
+      frame = await encodeFrame(
+        {'t': 'body', 'number': number},
+        details,
+        zlib: _takesZlib,
+      );
     } catch (_) {
       return _send({'t': 'body', 'number': number, 'missing': true});
     }
@@ -812,6 +821,7 @@ class LiveViewer extends ChangeNotifier {
           }
           _viewerRun = message['run'];
           _asksForBodies = message['bodies'] == true;
+          _takesZlib = message['zlib'] == true;
           _onWatched(message);
         case 'watched':
           _onWatched(message);
@@ -1009,12 +1019,16 @@ class LiveViewer extends ChangeNotifier {
     unawaited(() async {
       try {
         final socket = _socket;
-        final frame = await encodeFrame({
-          't': 'paused',
-          'id': id,
-          'isResponse': isResponse,
-          'expiresIn': answerTimeout.inMilliseconds,
-        }, shown);
+        final frame = await encodeFrame(
+          {
+            't': 'paused',
+            'id': id,
+            'isResponse': isResponse,
+            'expiresIn': answerTimeout.inMilliseconds,
+          },
+          shown,
+          zlib: _takesZlib,
+        );
         if (_paused.containsKey(id) && identical(socket, _socket)) {
           socket?.add(frame);
         }

@@ -13,7 +13,8 @@ import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/live_viewer_panel.dart';
 import 'package:requests_inspector_viewer/src/memory.dart';
 import 'package:requests_inspector_viewer/src/pairing.dart';
-import 'package:requests_inspector_viewer/src/store.dart' show splitFrame;
+import 'package:requests_inspector_viewer/src/store.dart'
+    show splitFrame, unpackFrame;
 import 'package:requests_inspector_viewer/src/viewer_server.dart';
 
 import 'support.dart';
@@ -800,12 +801,16 @@ void main() {
       phone.addListener(() {
         if (!phone.isConnected) drops++;
       });
-      // About 12 s when it is opened: the answer to a ping comes after it.
+      // Seconds, when it is opened: the answer to a ping comes after it.
+      final random = Random(1);
       inspector.addNewRequest(
         RequestDetails(
           requestMethod: RequestMethod.GET,
           url: 'https://example.com/slow',
-          responseBody: 'x' * (1200 * 1024),
+          // Random, so that zlib can not make it much smaller.
+          responseBody: String.fromCharCodes([
+            for (var i = 0; i < 1200 * 1024; i++) 33 + random.nextInt(90),
+          ]),
         ),
       );
       await until(
@@ -870,32 +875,38 @@ void main() {
       expect(page.lastStatus, HttpStatus.gone);
     });
 
-    test('go in the frame to an old viewer, and in paused frames', () async {
-      final frames = <Map<String, dynamic>>[];
-      final old = await HttpServer.bindSecure(
+    /// A viewer that says only [hello], and what reached it: each frame as it
+    /// came, unpacked.
+    Future<List<(Uint8List, Map<String, dynamic>, String)>> otherViewer(
+      Map<String, dynamic> hello,
+    ) async {
+      final frames = <(Uint8List, Map<String, dynamic>, String)>[];
+      final other = await HttpServer.bindSecure(
         InternetAddress.loopbackIPv4,
         0,
         server.memory.certificate.context,
       );
-      addTearDown(() => old.close(force: true));
-      old.listen((request) async {
+      addTearDown(() => other.close(force: true));
+      other.listen((request) async {
         final viewer = await WebSocketTransformer.upgrade(request);
         viewer
-          ..add(jsonEncode({'t': 'hello', 'run': 'old', 'watched': true}))
+          ..add(jsonEncode({'t': 'hello', 'run': 'other', ...hello}))
           ..listen((data) {
             if (data is String) return;
-            final (header, parts) = splitFrame(data as Uint8List);
-            frames.add({
-              ...header,
-              'last': utf8.decode(parts).split('\n').last,
-            });
+            final (header, parts) = splitFrame(unpackFrame(data as Uint8List));
+            frames.add((data, header, utf8.decode(parts).split('\n').last));
             viewer.add(
               jsonEncode({'t': 'received', 'number': header['number']}),
             );
           });
       });
       await connect();
-      await phone.reconnect(address: '127.0.0.1:${old.port}');
+      await phone.reconnect(address: '127.0.0.1:${other.port}');
+      return frames;
+    }
+
+    test('go in the frame to an old viewer, and in paused frames', () async {
+      final frames = await otherViewer({'watched': true});
       final body = 'x' * (100 * 1024);
       inspector.addNewRequest(
         RequestDetails(
@@ -905,8 +916,11 @@ void main() {
         ),
       );
       await until(() => frames.isNotEmpty);
-      expect((frames.single['summary'] as Map)['onPhone'], isNull);
-      expect(jsonDecode(frames.single['last'] as String), body);
+      final (bytes, header, last) = frames.single;
+      expect((header['summary'] as Map)['onPhone'], isNull);
+      expect(jsonDecode(last), body);
+      // Not packed: an old viewer can not unpack it.
+      expect(bytes.first, '{'.codeUnitAt(0));
 
       await phone.reconnect(address: '127.0.0.1:${network.port}');
       await allowControl();
@@ -917,6 +931,28 @@ void main() {
       expect((await page.pausedParts(key))[2], {'text': body});
       expect(await page.command({'t': 'resume', 'key': key}), isNull);
       await sent;
+    });
+
+    test('are packed with zlib for a viewer that unpacks them', () async {
+      final frames = await otherViewer({'watched': true, 'zlib': true});
+      final body = 'x' * (100 * 1024);
+      for (final text in [body, 'small']) {
+        inspector.addNewRequest(
+          RequestDetails(
+            requestMethod: RequestMethod.GET,
+            url: 'https://example.com/${text.length}',
+            responseBody: text,
+          ),
+        );
+      }
+      await until(() => frames.length == 2);
+      final [(packed, _, large), (plain, _, small)] = frames;
+      expect(packed.first, 0);
+      expect(packed.length, lessThan(10 * 1024));
+      expect(jsonDecode(large), body);
+      // Encoded at once, so not packed.
+      expect(plain.first, '{'.codeUnitAt(0));
+      expect(jsonDecode(small), 'small');
     });
 
     test('5 MB arrives complete, more than 10 MB is cut', () async {

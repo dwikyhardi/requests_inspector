@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show ZLibDecoder;
 import 'dart:typed_data';
 
 /// The parts of a request, one line of JSON each. See `wire.dart` in
@@ -41,6 +42,42 @@ class Entry {
   final String? appRun;
 
   Map<String, dynamic> toJson() => {'id': id, 'source': source, ...summary};
+}
+
+/// The largest frame the phone makes, with room to spare: six parts of 10 MB.
+const _maxFrameBytes = 100 * 1024 * 1024;
+
+/// The frame itself, also when the phone packed it with zlib. Only a frame with
+/// the first byte 0 is packed: JSON never starts with it.
+Uint8List unpackFrame(Uint8List frame) {
+  if (frame.isEmpty || frame[0] != 0) return frame;
+  final unpacked = BytesBuilder();
+  final sink = ZLibDecoder().startChunkedConversion(
+    _LimitedSink(unpacked, _maxFrameBytes),
+  );
+  sink
+    ..add(Uint8List.sublistView(frame, 1))
+    ..close();
+  return unpacked.takeBytes();
+}
+
+/// Stops a small packed frame that unpacks to too much.
+class _LimitedSink implements Sink<List<int>> {
+  _LimitedSink(this._bytes, this._limit);
+
+  final BytesBuilder _bytes;
+  final int _limit;
+
+  @override
+  void add(List<int> chunk) {
+    if (_bytes.length + chunk.length > _limit) {
+      throw const FormatException('The frame is too large');
+    }
+    _bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
 }
 
 /// Splits a frame in its JSON header and the encoded parts.

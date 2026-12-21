@@ -430,6 +430,33 @@ void main() {
       },
     );
 
+    test(
+      'a packed frame is unpacked, one that unpacks to too much is not',
+      () async {
+        Uint8List packed(List<int> bytes) =>
+            Uint8List.fromList([0, ...ZLibEncoder(level: 1).convert(bytes)]);
+        final received = messages
+            .where((message) => '$message'.contains('received'))
+            .take(2)
+            .toList();
+        phone
+          ..add(packed(frame('request', 1, '"packed"', onPhone: false)))
+          ..add(packed(frame('request', 2, '"${'x' * (101 * 1024 * 1024)}"')))
+          ..add(packed(frame('request', 3, '"small"', onPhone: false)));
+        expect(await received, [
+          '{"t":"received","number":1}',
+          '{"t":"received","number":3}',
+        ]);
+        expect(await open(1), (
+          200,
+          '{"a":"b"}\nnull\nnull\nnull\nnull\n"packed"',
+        ));
+        // Ids count what the viewer kept: 2 is the third frame.
+        expect((await open(2)).$2, endsWith("\"small\""));
+        expect((await open(3)).$1, 404);
+      },
+    );
+
     test('is never asked for from an old phone', () async {
       final asked = messages
           .where((message) => '$message'.contains('"body"'))
