@@ -77,7 +77,9 @@ Network), and that the firewall of the computer allows incoming connections for
 - **Change what happens next.** See below.
 
 The last three change what the app does. They stay off until somebody turns on
-**Control from computer** on the phone, for that connection only.
+**Control from computer** on the phone, for this computer only. A release or
+profile build turns it off at every restart of the app; a debug build keeps it on
+until somebody turns it off, disconnects or forgets the computer.
 
 ### Fake, redirect and slow down
 

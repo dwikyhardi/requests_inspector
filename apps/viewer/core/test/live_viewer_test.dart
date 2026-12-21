@@ -476,13 +476,17 @@ void main() {
     });
 
     test(
-      'the pairing survives a restart of the app, control does not',
+      'the pairing survives a restart, control does not in release',
       () async {
         final folder = Directory.systemTemp.createTempSync('pairing');
         addTearDown(() => folder.deleteSync(recursive: true));
         final file = File('${folder.path}/pairing.json');
-        LiveViewer start() =>
-            LiveViewer(isAllowed: true, onSentAgain: (_) {}, pairingFile: file);
+        LiveViewer start() => LiveViewer(
+          isAllowed: true,
+          onSentAgain: (_) {},
+          pairingFile: file,
+          remembersControl: false,
+        );
 
         final first = start();
         await connect(first);
@@ -524,6 +528,118 @@ void main() {
         expect(fourth.savedAddress, isNull);
       },
     );
+
+    test('in a debug build control survives a restart until it ends', () async {
+      final folder = Directory.systemTemp.createTempSync('pairing');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/pairing.json');
+      LiveViewer start() => LiveViewer(
+        isAllowed: true,
+        onSentAgain: (_) {},
+        pairingFile: file,
+        remembersControl: true,
+      );
+      Map<String, dynamic> saved() =>
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      var viewer = start();
+      addTearDown(() => viewer.dispose());
+      Future<void> restart() async {
+        viewer.dispose();
+        await until(() => page.source('Phone')['isOnline'] == false);
+        viewer = start();
+        await until(() => viewer.isConnected);
+      }
+
+      await connect(viewer);
+      // A file of an older version has no `control`.
+      expect(saved().remove('control'), isFalse);
+      file.writeAsStringSync(jsonEncode(saved()..remove('control')));
+      await restart();
+      expect(viewer.allowsControl, isFalse);
+
+      await allowControl(viewer);
+      await pause({'requests': true});
+      expect(
+        await page.command({
+          't': 'rules',
+          'source': page.source('Phone')['id'],
+          'items': [
+            {'id': 'slow', 'type': 'slow', 'isOn': true, 'match': {}},
+          ],
+        }),
+        isNull,
+      );
+      await restart();
+      expect(viewer.allowsControl, isTrue);
+      await until(() => page.source('Phone')['control'] == true);
+      // Only control: what it was used for has to be turned on again.
+      expect(viewer.pausesRequests, isFalse);
+      expect(viewer.activeRules, isEmpty);
+
+      viewer.allowsControl = false;
+      await restart();
+      expect(viewer.allowsControl, isFalse);
+
+      await allowControl(viewer);
+      await viewer.disconnect();
+      expect(saved()['control'], isFalse);
+      viewer.dispose();
+      viewer = start();
+      await until(() => viewer.canReconnect);
+      await viewer.reconnect();
+      expect(viewer.allowsControl, isFalse);
+
+      // Another computer gets nothing of it.
+      await allowControl(viewer);
+      final other = await startServer();
+      addTearDown(other.close);
+      await viewer.connect(
+        address: '127.0.0.1:${other.phonePort}',
+        code: other.pairing.code,
+        phoneName: 'Phone',
+      );
+      expect(viewer.allowsControl, isFalse);
+      expect(saved()['control'], isFalse);
+      viewer.dispose();
+      viewer = start();
+      await until(() => viewer.isConnected);
+      expect(viewer.allowsControl, isFalse);
+
+      viewer.allowsControl = true;
+      expect(saved()['control'], isTrue);
+      await viewer.forget();
+      viewer.dispose();
+      await until(() => !file.existsSync());
+      viewer = start();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(viewer.savedAddress, isNull);
+      expect(viewer.allowsControl, isFalse);
+    });
+
+    test('a release build ignores control saved by a debug build', () async {
+      final folder = Directory.systemTemp.createTempSync('pairing');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/pairing.json');
+      LiveViewer start({required bool isDebug}) => LiveViewer(
+        isAllowed: true,
+        onSentAgain: (_) {},
+        pairingFile: file,
+        remembersControl: isDebug,
+      );
+
+      final debug = start(isDebug: true);
+      await connect(debug);
+      await allowControl(debug);
+      debug.dispose();
+      expect(jsonDecode(file.readAsStringSync())['control'], isTrue);
+      await until(() => page.source('Phone')['isOnline'] == false);
+
+      final release = start(isDebug: false);
+      addTearDown(release.dispose);
+      await until(() => release.isConnected);
+      expect(release.allowsControl, isFalse);
+      await until(() => page.source('Phone')['control'] == false);
+    });
   });
 
   group('large bodies', () {

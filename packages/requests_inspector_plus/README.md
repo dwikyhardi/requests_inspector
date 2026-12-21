@@ -311,7 +311,7 @@ phone, and **Forget this computer** ends it for good.
 The computer gets what the inspector shows, over an encrypted connection: masked
 values if you use a `SensitiveDataMasker`, and otherwise the real ones. It can only
 pause, change, fake, redirect, slow down or repeat requests after you turn on
-**Control from computer**, for that connection only. While the computer changes
+**Control from computer**, for that computer only. While the computer changes
 requests, the app says so at the bottom of the screen with a button to turn all of
 it off, and every changed request is marked in the inspector.
 
@@ -418,8 +418,12 @@ asking.
 
 Only Android and iOS apps remember the computer after a restart of the app, in
 their folder for caches. When the system clears that folder, the phone needs a code
-again. **Control from computer** is always off again after a restart of the app or
-of the command.
+again. In release and profile builds, **Control from computer** is off again after
+every restart of the app. Debug builds remember it together with the computer, so it
+stays on through hot restarts and restarts of the app until you turn it off,
+disconnect or forget the computer. Pausing and the changes made on the computer are
+never remembered. Control also goes off when the command restarts while the app
+runs.
 
 The [README of the viewer](https://pub.dev/packages/requests_inspector_viewer)
 describes the page, its limits and how the connection is protected.

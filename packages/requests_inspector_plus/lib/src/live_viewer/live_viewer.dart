@@ -43,6 +43,7 @@ class LiveViewer extends ChangeNotifier {
     this.editTimeout = const Duration(minutes: 5),
     this.maxQueueLength = 1000,
     this.ruleGracePeriod = const Duration(seconds: 60),
+    this.remembersControl = kDebugMode,
   }) : _onSentAgain = onSentAgain,
        _pairingFile = pairingFile {
     if (isAllowed && pairingFile != null) _restore(pairingFile);
@@ -72,6 +73,11 @@ class LiveViewer extends ChangeNotifier {
   /// this time, a request that should be faked would go to the real server
   /// every time the network is gone for a moment.
   final Duration ruleGracePeriod;
+
+  /// Whether [allowsControl] stays on for the same computer after a restart of
+  /// the app. Only in debug builds, so that a release build is never changed
+  /// from a computer before the person allows it again.
+  final bool remembersControl;
 
   final void Function(RequestDetails details) _onSentAgain;
 
@@ -175,12 +181,15 @@ class LiveViewer extends ChangeNotifier {
   int get pausedCount => _paused.length;
 
   /// Lets the computer pause, edit and repeat requests. Off for every new
-  /// connection until the person turns it on.
+  /// connection until the person turns it on. With [remembersControl] it is on
+  /// again after a restart of the app, until it is turned off, the phone
+  /// disconnects or forgets the computer.
   bool get allowsControl => _allowsControl;
 
   set allowsControl(bool value) {
     if (_allowsControl == value || _pairing == null) return;
     _allowsControl = value;
+    _rememberControl();
     if (!value) {
       _stopControl('control was turned off on the phone');
       _endRules(null);
@@ -310,8 +319,11 @@ class LiveViewer extends ChangeNotifier {
     await socket?.close().timeout(const Duration(seconds: 2), onTimeout: () {});
   }
 
+  /// Saves [pairing] with [allowsControl] as it is now.
   void _save(_Pairing pairing) {
-    _saved = pairing;
+    _saved = pairing = pairing.copyWith(
+      control: remembersControl && _allowsControl,
+    );
     try {
       // At once: an older state may never be written after a newer one.
       _pairingFile?.writeAsStringSync(jsonEncode(pairing.toJson()));
@@ -561,9 +573,17 @@ class LiveViewer extends ChangeNotifier {
     _setStatus(LiveViewerStatus.off, error: reason);
   }
 
+  void _rememberControl() {
+    if (_saved case final saved?
+        when saved.control != (remembersControl && _allowsControl)) {
+      _save(saved);
+    }
+  }
+
   /// The person has to allow control again.
   void _endControl(String pausedReason, String? rulesReason) {
     _allowsControl = false;
+    _rememberControl();
     _stopControl(pausedReason);
     _endRules(rulesReason);
   }
@@ -580,6 +600,8 @@ class LiveViewer extends ChangeNotifier {
       notifyListeners();
       if (!pairing.connects) return;
       _pairing = pairing;
+      // Pausing and rules are not remembered, so they stay off.
+      _allowsControl = remembersControl && pairing.control;
       _isWaiting = true;
       _listenToLifecycle();
       _setStatus(LiveViewerStatus.reconnecting);
@@ -999,6 +1021,7 @@ class _Pairing {
     required this.computerName,
     required this.phoneName,
     this.connects = true,
+    this.control = false,
   });
 
   factory _Pairing.fromJson(Map json) => _Pairing(
@@ -1008,6 +1031,8 @@ class _Pairing {
     computerName: json['computerName'] as String,
     phoneName: json['phoneName'] as String,
     connects: json['connects'] as bool,
+    // Not in files of older versions.
+    control: json['control'] == true,
   );
 
   final Uri server;
@@ -1022,15 +1047,23 @@ class _Pairing {
   /// disconnected.
   final bool connects;
 
-  _Pairing copyWith({Uri? server, String? phoneName, bool? connects}) =>
-      _Pairing(
-        server: server ?? this.server,
-        certificate: certificate,
-        token: token,
-        computerName: computerName,
-        phoneName: phoneName ?? this.phoneName,
-        connects: connects ?? this.connects,
-      );
+  /// Whether the computer had control, in debug builds only.
+  final bool control;
+
+  _Pairing copyWith({
+    Uri? server,
+    String? phoneName,
+    bool? connects,
+    bool? control,
+  }) => _Pairing(
+    server: server ?? this.server,
+    certificate: certificate,
+    token: token,
+    computerName: computerName,
+    phoneName: phoneName ?? this.phoneName,
+    connects: connects ?? this.connects,
+    control: control ?? this.control,
+  );
 
   _Pairing withoutToken() => _Pairing(
     server: server,
@@ -1048,6 +1081,7 @@ class _Pairing {
     'computerName': computerName,
     'phoneName': phoneName,
     'connects': connects,
+    'control': control,
   };
 }
 
