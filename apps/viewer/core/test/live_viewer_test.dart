@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/live_viewer_panel.dart';
 import 'package:requests_inspector_viewer/src/memory.dart';
 import 'package:requests_inspector_viewer/src/pairing.dart';
+import 'package:requests_inspector_viewer/src/store.dart' show splitFrame;
 import 'package:requests_inspector_viewer/src/viewer_server.dart';
 
 import 'support.dart';
@@ -639,6 +641,129 @@ void main() {
       await until(() => release.isConnected);
       expect(release.allowsControl, isFalse);
       await until(() => page.source('Phone')['control'] == false);
+    });
+  });
+
+  group('while no page is open', () {
+    test('nothing is encoded, and all of it follows in order', () async {
+      await connect();
+      phone.capture(details(1));
+      await until(() => page.entries.length == 1);
+      await page.close();
+      await until(() => !phone.isSending);
+
+      final bodies = [for (var i = 0; i < 3; i++) _Encoded()];
+      for (final (i, body) in bodies.indexed) {
+        phone.capture(
+          RequestDetails(
+            requestMethod: RequestMethod.GET,
+            url: 'https://example.com/${i + 2}',
+            responseBody: body,
+          ),
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(bodies.where((body) => body.isEncoded), isEmpty);
+      expect(phone.waitingCount, 3);
+
+      page = await TestPage.open(server);
+      await until(() => page.entries.length == 4 && phone.waitingCount == 0);
+      expect(urls(), [for (var i = 1; i <= 4; i++) 'https://example.com/$i']);
+      expect(bodies.every((body) => body.isEncoded), isTrue);
+    });
+
+    test('reloading the page loses nothing', () async {
+      await connect();
+      for (var i = 1; i <= 3; i++) {
+        phone.capture(details(i));
+      }
+      await until(() => page.entries.length == 3);
+      await page.close();
+      for (var i = 4; i <= 6; i++) {
+        phone.capture(details(i));
+      }
+      page = await TestPage.open(server);
+      for (var i = 7; i <= 9; i++) {
+        phone.capture(details(i));
+      }
+      await until(() => page.entries.length == 9 && phone.waitingCount == 0);
+      expect(urls(), [for (var i = 1; i <= 9; i++) 'https://example.com/$i']);
+      expect(page.source('Phone')['dropped'], 0);
+    });
+
+    test(
+      'a viewer that does not say gets everything, but pauses nothing',
+      () async {
+        await connect();
+        // Like a viewer before `watched`: the same key, a hello without it.
+        final numbers = <int>[];
+        final states = <Map<String, dynamic>>[];
+        late WebSocket viewer;
+        final old = await HttpServer.bindSecure(
+          InternetAddress.loopbackIPv4,
+          0,
+          server.memory.certificate.context,
+        );
+        addTearDown(() => old.close(force: true));
+        old.listen((request) async {
+          viewer = await WebSocketTransformer.upgrade(request);
+          viewer
+            ..add(jsonEncode({'t': 'hello', 'run': 'old'}))
+            ..listen((data) {
+              if (data is String) return states.add(jsonDecode(data));
+              final number = splitFrame(data as Uint8List).$1['number'] as int;
+              numbers.add(number);
+              viewer.add(jsonEncode({'t': 'received', 'number': number}));
+            });
+        });
+        await phone.reconnect(address: '127.0.0.1:${old.port}');
+        for (var i = 1; i <= 3; i++) {
+          phone.capture(details(i));
+        }
+        await until(() => numbers.length == 3);
+        expect(numbers, [1, 2, 3]);
+        expect(phone.isSending, isTrue);
+
+        phone.allowsControl = true;
+        viewer.add(
+          jsonEncode({
+            't': 'pause',
+            'settings': {'requests': true},
+          }),
+        );
+        await until(() => states.any((state) => state['pause']['requests']));
+        expect(phone.pausesRequests, isFalse);
+        await dio.get('/not-paused');
+        await until(() => numbers.length == 4);
+      },
+    );
+
+    test('the phone keeps only so many bytes', () async {
+      final viewer = LiveViewer(
+        isAllowed: true,
+        onSentAgain: (_) {},
+        maxQueueBytes: 1024 * 1024,
+      );
+      addTearDown(viewer.dispose);
+      await connect(viewer);
+      await page.close();
+      await until(() => !viewer.isSending);
+      for (var i = 1; i <= 10; i++) {
+        viewer.capture(
+          RequestDetails(
+            requestMethod: RequestMethod.GET,
+            url: 'https://example.com/$i',
+            responseBody: 'x' * (300 * 1024),
+          ),
+        );
+      }
+      await until(() => viewer.droppedCount == 7);
+      expect(viewer.waitingCount, 3);
+
+      page = await TestPage.open(server);
+      await until(() => page.entries.length == 3 && viewer.waitingCount == 0);
+      expect(urls(), [for (var i = 8; i <= 10; i++) 'https://example.com/$i']);
+      expect(page.source('Phone')['dropped'], 7);
     });
   });
 

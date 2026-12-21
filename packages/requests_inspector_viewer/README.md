@@ -161,8 +161,12 @@ start switched off. Such a file can hold secrets from the responses you faked.
   connection is lost, when control is turned off, or when the last page of the
   viewer is closed. Nothing is paused while no page is open.
 - **Short interruptions do not matter.** The phone connects again by itself and
-  sends what was missed. It keeps up to 1,000 requests; when it has to drop older
-  ones, both sides say how many.
+  sends what was missed.
+- **Nothing is sent while no page is open.** The phone keeps its requests until you
+  open the viewer in a browser, and then sends them in order. Closing or reloading
+  the page loses nothing.
+- **The phone keeps the newest 1,000 requests, or about 64 MB of them.** When it
+  has to drop older ones, both sides say how many.
 - **Limits.** A part of a request larger than 10 MB is cut to its first 256 KB.
   The viewer keeps the newest 20,000 requests, or 512 MB.
 

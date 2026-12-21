@@ -42,6 +42,7 @@ class LiveViewer extends ChangeNotifier {
     this.answerTimeout = const Duration(seconds: 60),
     this.editTimeout = const Duration(minutes: 5),
     this.maxQueueLength = 1000,
+    this.maxQueueBytes = 64 * 1024 * 1024,
     this.ruleGracePeriod = const Duration(seconds: 60),
     this.remembersControl = kDebugMode,
   }) : _onSentAgain = onSentAgain,
@@ -66,8 +67,13 @@ class LiveViewer extends ChangeNotifier {
   /// The same, once somebody opened the editor on the computer.
   final Duration editTimeout;
 
-  /// Requests kept for the computer while it can not be reached.
+  /// Requests kept for the computer while it can not be reached, or while no
+  /// page of the viewer is open there.
   final int maxQueueLength;
+
+  /// About how large these may be together, counted as JSON. The oldest are
+  /// dropped above it, but never the newest one.
+  final int maxQueueBytes;
 
   /// How long the rules stay on while the computer can not be reached. Without
   /// this time, a request that should be faked would go to the real server
@@ -114,6 +120,7 @@ class LiveViewer extends ChangeNotifier {
   int _attempt = 0;
 
   final _queue = ListQueue<_Queued>();
+  int _queuedBytes = 0;
   int _sentInQueue = 0;
   int _unacknowledgedBytes = 0;
   int _lastNumber = 0;
@@ -133,9 +140,12 @@ class LiveViewer extends ChangeNotifier {
   bool _allowsControl = false;
   _PauseSettings _pauseSettings = const _PauseSettings();
 
-  /// Whether a page of the viewer is open, so that somebody can answer a paused
-  /// request. Without one, a request would only wait for [answerTimeout].
-  bool _isWatched = false;
+  /// Whether a page of the viewer is open, as the viewer says. Without one,
+  /// nobody can answer a paused request, so it would only wait for
+  /// [answerTimeout], and nobody looks at the copies, so they wait on the phone.
+  /// `null` from a viewer too old to say: it gets copies, but nothing pauses.
+  /// `false` until the viewer said hello.
+  bool? _isWatched = false;
   final _paused = <int, _Paused<Object?>>{};
   int _lastPauseId = 0;
 
@@ -171,11 +181,17 @@ class LiveViewer extends ChangeNotifier {
   /// Why the connection ended, if it did not end on this phone.
   String? get error => _error;
 
-  /// Requests that wait until the computer can be reached again.
+  /// Requests that wait until the computer can be reached again, and a page of
+  /// the viewer is open there.
   int get waitingCount => _queue.length;
 
-  /// Requests the computer will never get because [maxQueueLength] was reached.
+  /// Requests the computer will never get because [maxQueueLength] or
+  /// [maxQueueBytes] was reached.
   int get droppedCount => _droppedCount;
+
+  /// Whether new requests go to the computer as they happen. Not while no page
+  /// of the viewer is open there.
+  bool get isSending => isConnected && _isWatched != false;
 
   /// Requests and responses that wait for an answer from the computer.
   int get pausedCount => _paused.length;
@@ -560,7 +576,11 @@ class LiveViewer extends ChangeNotifier {
     _socket = null;
     _isWatched = false;
     socket?.close();
+    for (final queued in _queue) {
+      queued.bytes ??= 0;
+    }
     _queue.clear();
+    _queuedBytes = 0;
     _sentInQueue = 0;
     _unacknowledgedBytes = 0;
     _droppedCount = 0;
@@ -636,20 +656,49 @@ class LiveViewer extends ChangeNotifier {
     final number = ++_lastNumber;
     _known[number] = WeakReference(details);
     if (_known.length > 20000) _known.remove(_known.keys.first);
-    _queue.add(_Queued(number, details));
-    if (_queue.length > maxQueueLength) {
-      _removeFirstQueued();
-      _droppedCount++;
-    }
+    final queued = _Queued(number, details);
+    _queue.add(queued);
+    if (_queue.length > maxQueueLength) _dropFirstQueued();
     notifyListeners();
     // Later, so that the app gets its response before the frame is built.
     // shortcut: Dio starts each further interceptor in a new event, so one added
     // after the inspector still waits for this; encode in an isolate if needed.
-    Timer.run(_pump);
+    Timer.run(() {
+      _measure(queued);
+      unawaited(_pump());
+    });
+  }
+
+  /// Counts [queued] for [maxQueueBytes], unless it is gone already.
+  void _measure(_Queued queued) {
+    if (queued.bytes != null) return;
+    final details = queued.details;
+    queued.bytes = [
+      details.headers,
+      details.queryParameters,
+      details.requestBody,
+      details.graphqlRequestVars,
+      details.responseBody,
+    ].fold<int>(0, (sum, part) => sum + SlowRule.sizeOf(part));
+    _queuedBytes += queued.bytes!;
+    var isDropped = false;
+    while (_queuedBytes > maxQueueBytes && _queue.length > 1) {
+      _dropFirstQueued();
+      isDropped = true;
+    }
+    if (isDropped && !_isDisposed) notifyListeners();
+  }
+
+  void _dropFirstQueued() {
+    _removeFirstQueued();
+    _droppedCount++;
   }
 
   void _removeFirstQueued() {
     final removed = _queue.removeFirst();
+    _queuedBytes -= removed.bytes ?? 0;
+    // Not counted later.
+    removed.bytes = 0;
     if (_sentInQueue > 0) {
       _sentInQueue--;
       _unacknowledgedBytes -= removed.sentBytes;
@@ -660,7 +709,9 @@ class LiveViewer extends ChangeNotifier {
     if (_isPumping) return;
     _isPumping = true;
     try {
+      // Nothing is encoded while no page is open to show it.
       while (_socket != null &&
+          _isWatched != false &&
           _sentInQueue < _queue.length &&
           _unacknowledgedBytes < _maxUnacknowledgedBytes) {
         final socket = _socket;
@@ -902,12 +953,15 @@ class LiveViewer extends ChangeNotifier {
         urlPattern: _pauseSettings.url,
       ).shouldStop(shown);
 
-  bool get _canPause => _socket != null && _allowsControl && _isWatched;
+  bool get _canPause => _socket != null && _allowsControl && _isWatched == true;
 
   void _onWatched(Map<String, dynamic> message) {
-    _isWatched = message['watched'] == true;
-    if (!_isWatched) _releasePaused('the viewer page was closed');
+    _isWatched = message.containsKey('watched')
+        ? message['watched'] == true
+        : null;
+    if (_isWatched != true) _releasePaused('the viewer page was closed');
     notifyListeners();
+    unawaited(_pump());
   }
 
   /// Waits for the computer. The result is what [apply] made of the edits, or
@@ -1013,6 +1067,9 @@ class _Queued {
   final int number;
   final RequestDetails details;
   int sentBytes = 0;
+
+  /// For [LiveViewer.maxQueueBytes]; `null` until it is counted.
+  int? bytes;
 }
 
 class _Pairing {

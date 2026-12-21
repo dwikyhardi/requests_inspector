@@ -272,8 +272,11 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       ),
       const SizedBox(height: 8.0),
       Text(
-        isConnected
+        _viewer.isSending
             ? 'New requests are sent to this computer as they happen.'
+            : isConnected
+            ? '${_viewer.waitingCount} requests are waiting. They are sent when '
+                  'the viewer is open in a browser there.'
             : '${_viewer.waitingCount} requests are waiting. They are sent when '
                   'the computer can be reached again.',
       ),
@@ -282,7 +285,8 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       if (dropped > 0)
         Text(
           '$dropped older requests were dropped, because only '
-          '${_viewer.maxQueueLength} can wait.',
+          '${_viewer.maxQueueLength} requests or '
+          '${_viewer.maxQueueBytes ~/ (1024 * 1024)} MB can wait.',
           style: const TextStyle(color: Colors.orange),
         ),
       const SizedBox(height: 8.0),

@@ -54,7 +54,7 @@ export const Sidebar = memo(function Sidebar({ isRow = false }: { isRow?: boolea
     menu: source.isPhone && <>
       <MenuItem disabled={!source.control || !source.isOnline} onClick={() => void showStopper(source)}>Pause and edit…</MenuItem>
       {!source.control && <MenuNote>Needs "Control from computer" on the phone.</MenuNote>}
-      {source.dropped > 0 && <MenuNote>Missing: the phone was away for long and dropped its oldest requests.</MenuNote>}
+      {source.dropped > 0 && <MenuNote>Missing: the phone kept too many requests while it waited for the viewer, and dropped its oldest ones.</MenuNote>}
       <MenuItem onClick={() => void showRules(source)}>Changes…</MenuItem>
       <MenuItem onClick={() => model.removePhone(source)}>Disconnect</MenuItem>
     </>,
