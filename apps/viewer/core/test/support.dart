@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:requests_inspector_viewer/src/viewer_server.dart';
@@ -79,12 +80,14 @@ class TestApi {
 /// Passes bytes between the phone and the viewer until [cut] is called, like a
 /// network that disappears.
 class Network {
-  Network._(this._listener, this._target);
+  Network._(this._listener, this._target, this._bytesPerSecond);
 
-  static Future<Network> start(int target) async {
+  /// With [bytesPerSecond], each way is about that slow.
+  static Future<Network> start(int target, {int? bytesPerSecond}) async {
     final network = Network._(
       await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
       target,
+      bytesPerSecond,
     );
     network._listener.listen(network._connect);
     return network;
@@ -92,6 +95,7 @@ class Network {
 
   final ServerSocket _listener;
   int _target;
+  final int? _bytesPerSecond;
   final _sockets = <Socket>[];
   bool _isDown = false;
 
@@ -107,13 +111,26 @@ class Network {
       return phone.destroy();
     }
     _sockets.addAll([phone, viewer]);
-    void join(Socket from, Socket to) => from.listen(
-      (bytes) {
-        if (!_isDown) to.add(bytes);
-      },
-      onError: (_) => to.destroy(),
-      onDone: to.destroy,
-    );
+    void join(Socket from, Socket to) {
+      late final StreamSubscription<Uint8List> subscription;
+      subscription = from.listen(
+        (bytes) {
+          if (_isDown) return;
+          to.add(bytes);
+          // The next bytes wait until these are through.
+          if (_bytesPerSecond case final rate?) {
+            subscription.pause(
+              Future<void>.delayed(
+                Duration(microseconds: bytes.length * 1000000 ~/ rate),
+              ),
+            );
+          }
+        },
+        onError: (_) => to.destroy(),
+        onDone: to.destroy,
+      );
+    }
+
     join(phone, viewer);
     join(viewer, phone);
     for (final socket in [phone, viewer]) {

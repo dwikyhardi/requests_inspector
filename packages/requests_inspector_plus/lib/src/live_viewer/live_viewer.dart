@@ -476,7 +476,9 @@ class LiveViewer extends ChangeNotifier {
         unawaited(socket.close());
         return;
       }
-      _socket = socket..pingInterval = const Duration(seconds: 5);
+      // The answer to a ping waits behind what is being sent, up to
+      // [_maxUnacknowledgedBytes]: 20 s at 205 KB/s. The viewer uses the same.
+      _socket = socket..pingInterval = const Duration(seconds: 20);
       if (isFirst) _save(pairing);
       _isWaiting = false;
       _failures = 0;

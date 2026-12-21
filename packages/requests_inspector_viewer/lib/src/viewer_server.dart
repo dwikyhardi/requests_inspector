@@ -289,7 +289,9 @@ class ViewerServer {
       request,
       compression: CompressionOptions.compressionOff,
     );
-    socket.pingInterval = const Duration(seconds: 5);
+    // The phone answers a ping after what it is sending, up to 4 MB: 20 s at
+    // 205 KB/s. The phone uses the same.
+    socket.pingInterval = const Duration(seconds: 20);
     final previous = phone.socket;
     phone.socket = socket;
     unawaited(previous?.close());

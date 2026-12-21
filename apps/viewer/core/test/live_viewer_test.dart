@@ -660,6 +660,36 @@ void main() {
       expect(body.isEncoded, isTrue);
     });
 
+    test('get through a network slower than the ping', () async {
+      final slow = await Network.start(
+        server.phonePort,
+        bytesPerSecond: 100 * 1024,
+      );
+      addTearDown(slow.close);
+      await phone.connect(
+        address: '127.0.0.1:${slow.port}',
+        code: server.pairing.code,
+        phoneName: 'Phone',
+      );
+      var drops = 0;
+      phone.addListener(() {
+        if (!phone.isConnected) drops++;
+      });
+      // About 12 s: the answer to a ping comes only after it.
+      phone.capture(
+        RequestDetails(
+          requestMethod: RequestMethod.GET,
+          url: 'https://example.com/slow',
+          responseBody: 'x' * (1200 * 1024),
+        ),
+      );
+      await until(
+        () => phone.waitingCount == 0,
+        timeout: const Duration(seconds: 40),
+      );
+      expect(drops, 0);
+    }, timeout: const Timeout(Duration(minutes: 1)));
+
     test('5 MB arrives complete, more than 10 MB is cut', () async {
       await connect();
       final items = [

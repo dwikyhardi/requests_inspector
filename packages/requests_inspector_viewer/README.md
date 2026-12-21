@@ -113,9 +113,12 @@ The app says the same on its screen, with a button that turns everything off.
 Changed requests are marked in the list, in saved sessions and in HAR files.
 
 **When the phone is away.** The changes stay on for one minute after the connection
-is lost, so a short break does not send a faked request to the real server. After
-that they end, and the phone says so. They also end when you stop the viewer,
-disconnect, turn off control or restart the app, and never come back by themselves.
+is lost, so a short break does not send a faked request to the real server. A
+connection that breaks without a word, such as when the Wi-Fi goes, counts as lost
+after 20 to 40 seconds: on a slow network the phone may need that long to send what
+it has. After that they end, and the phone says so. They also end when you stop the
+viewer, disconnect, turn off control or restart the app, and never come back by
+themselves.
 
 **What another server gets.** `Authorization`, cookies, every field on the standard
 list of `SensitiveDataMasker` and every field your app masks are left out of the
