@@ -1,3 +1,13 @@
+## 1.2.0
+
+- See the requests of your app live in the browser of a computer, over the local network (Wi-Fi), with the companion command [`requests_inspector_viewer`](https://pub.dev/packages/requests_inspector_viewer). On the computer, run `dart pub global activate requests_inspector_viewer` and then `requests_inspector_viewer`. In the app, open the inspector, choose **Show on a computer** in its menu (⋮), type the address and the code the command shows, and press **Connect**. Nothing is sent before that. The code lets the phone check that it talks to the right computer. It is needed once: after that the phone connects again by itself (after a restart of the app only on Android and iOS). Not available on the web.
+- The computer gets what the inspector shows, over an encrypted connection: masked values if you use a `SensitiveDataMasker`, and otherwise the real ones. It can pause, change, fake, redirect, slow down or repeat requests only after you turn on **Control from computer**, for that connection only. Changed requests are marked in the inspector.
+- New setting `liveViewer` on `RequestsInspector` and `InspectorController`. It is on by default, except in release builds, and works only while `enabled` is true.
+- New API: `InspectorController().liveViewer` is a `LiveViewer` (a `ChangeNotifier`) with `connect`, `connectWithLink`, `reconnect`, `disconnect`, `forget`, `status` and `allowsControl`. Errors come as `LiveViewerException`. `InspectorController().showLiveViewer(link: ...)` opens the connect screen, for example with a `requests-inspector:` link from the QR code of the command.
+- The package moved to `packages/requests_inspector_plus` in its repository. Its API did not change. To depend on the git repository, add `path: packages/requests_inspector_plus`.
+- The Android setup of the example works with Flutter 3.50: Gradle 9.5.0, Android Gradle plugin 9.3.1, Kotlin 2.4.20 and Java 17.
+- New dependency `crypto`. `http` now needs `^1.0.0`.
+
 ## 1.1.0
 
 - Add GitHub Actions CI, automatic version tagging after successful CI on `main`, and OIDC publishing to pub.dev.
