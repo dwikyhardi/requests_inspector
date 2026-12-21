@@ -209,8 +209,17 @@ test('a body the phone no longer has is marked, here and in a HAR file', async (
   await page.getByRole('menuitem', { name: 'Save as HAR…' }).click();
   const file = viewer.nextFile();
   await page.getByRole('dialog', { name: 'This file may contain secrets' }).getByRole('button', { name: 'Save file' }).click();
-  assert.match((await file).text, /not available: the phone no longer had this body/);
-  await page.getByRole('status').filter({ hasText: 'The phone no longer had 1 large body.' }).waitFor();
+  assert.match((await file).text, /not available: the phone did not send this body/);
+  await page.getByRole('status').filter({ hasText: '1 large body could not be got from the phone.' }).waitFor();
+});
+
+test('a body the phone did not send in time can be tried again', async () => {
+  const viewer = await openViewer({ entries: someEntries().map((item) => (item.id === 30 ? { ...item, onPhone: ['responseBody'] } : item)) });
+  const { page } = viewer;
+  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), 'null']);
+  viewer.late.add('requests/30');
+  await choose(viewer);
+  await text(page, 'The phone did not send the body in time. Open the request again to try again.').waitFor();
 });
 
 test('saving a request warns that the file may hold secrets', async () => {

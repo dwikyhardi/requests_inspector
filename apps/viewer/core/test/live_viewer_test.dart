@@ -905,6 +905,45 @@ void main() {
       return frames;
     }
 
+    test(
+      'of the app before a restart are not mixed up with new ones',
+      () async {
+        final folder = Directory.systemTemp.createTempSync('pairing');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final file = File('${folder.path}/pairing.json');
+        LiveViewer start() =>
+            LiveViewer(isAllowed: true, onSentAgain: (_) {}, pairingFile: file);
+        // The inspector's list keeps them, so that the phone still has them.
+        final kept = <RequestDetails>[];
+        RequestDetails large(String text) => RequestDetails(
+          requestMethod: RequestMethod.GET,
+          url: 'https://example.com/$text',
+          responseBody: text * (100 * 1024),
+        );
+
+        final first = start();
+        await connect(first);
+        first.capture((kept..add(large('a'))).last);
+        await until(() => page.entries.length == 1);
+        final old = page.entries.keys.single;
+        first.dispose();
+        await until(() => page.source('Phone')['isOnline'] == false);
+
+        final second = start();
+        addTearDown(second.dispose);
+        await until(() => second.isConnected);
+        // Number 1 again, in the new run.
+        second.capture((kept..add(large('b'))).last);
+        await until(() => page.entries.length == 2);
+        expect((await page.parts(old)).last, isNull);
+        expect(page.lastStatus, HttpStatus.gone);
+        expect(
+          (await page.parts(page.entries.keys.last)).last,
+          'b' * (100 * 1024),
+        );
+      },
+    );
+
     test('go in the frame to an old viewer, and in paused frames', () async {
       final frames = await otherViewer({'watched': true});
       final body = 'x' * (100 * 1024);

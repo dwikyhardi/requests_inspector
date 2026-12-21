@@ -424,7 +424,7 @@ void main() {
         phone.add('{"t":"body","number":1,"missing":true}');
         expect(await missing, gone);
         // No answer in time.
-        expect(await open(2), gone);
+        expect(await open(2), (504, gone.$2));
         await phone.close();
         expect(await open(2), gone);
       },
@@ -456,6 +456,28 @@ void main() {
         expect((await open(3)).$1, 404);
       },
     );
+
+    test('is asked for one at a time', () async {
+      final asked = <String>[];
+      messages.listen((message) {
+        if ('$message'.contains('"body"')) asked.add('$message');
+      });
+      for (var number = 1; number <= 3; number++) {
+        phone.add(frame('request', number, 'null'));
+      }
+      await messages.firstWhere((message) => '$message'.contains('"number":3'));
+      final opened = [for (var id = 1; id <= 3; id++) open(id)];
+      for (var number = 1; number <= 3; number++) {
+        await until(() => asked.length == number);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(asked, hasLength(number));
+        phone.add(frame('body', number, '$number'));
+      }
+      expect(
+        [for (final answer in await Future.wait(opened)) answer.$1],
+        [200, 200, 200],
+      );
+    });
 
     test('is never asked for from an old phone', () async {
       final asked = messages
@@ -577,4 +599,12 @@ void main() {
     expect(rows.every((row) => row.length == rows.length), isTrue);
     expect(qrText(rows).split('\n').length, greaterThan(rows.length ~/ 2));
   });
+}
+
+Future<void> until(bool Function() test) async {
+  final watch = Stopwatch()..start();
+  while (!test()) {
+    if (watch.elapsed > const Duration(seconds: 10)) fail('Timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
 }

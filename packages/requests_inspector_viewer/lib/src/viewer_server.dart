@@ -104,9 +104,10 @@ class ViewerServer {
   Timer? _newEntriesTimer;
   int _lastSource = 0;
 
-  /// How long the page waits for a body that stayed on the phone.
+  /// How long the page waits for a body that stayed on the phone, once it was
+  /// asked for.
   Duration bodyTimeout = const Duration(seconds: 20);
-  final _fetching = <int, Future<void>>{};
+  final _fetching = <int, Future<bool>>{};
 
   /// Called when a phone connects or leaves, or a new code is made.
   void Function(String message)? onEvent;
@@ -536,13 +537,15 @@ class ViewerServer {
           await _openSession(request);
         case ('GET', _) when path.startsWith('/api/requests/'):
           final entry = _store[int.tryParse(p.url.basename(path))];
-          if (entry != null) await _fetchBody(entry);
+          final isLate = entry != null && await _fetchBody(entry);
           await _sendParts(
             request,
             entry?.parts,
-            // What the phone sent, without the parts it no longer has.
+            // What the phone sent, without the parts it kept.
             status: entry?.summary['onPhone'] == null
                 ? HttpStatus.ok
+                : isLate
+                ? HttpStatus.gatewayTimeout
                 : HttpStatus.gone,
           );
         case ('GET', _) when path.startsWith('/api/paused/'):
@@ -601,35 +604,52 @@ class ViewerServer {
     await request.response.close();
   }
 
-  /// Asks the phone for the parts of [entry] it kept, once at a time.
-  Future<void> _fetchBody(Entry entry) async {
-    if (entry.summary['onPhone'] == null) return;
-    await (_fetching[entry.id] ??= _askPhone(entry).whenComplete(() {
+  /// Asks the phone for the parts of [entry] it kept, once for each entry.
+  /// Says whether the phone did not answer in time.
+  Future<bool> _fetchBody(Entry entry) async {
+    if (entry.summary['onPhone'] == null) return false;
+    return _fetching[entry.id] ??= _askPhone(entry).whenComplete(() {
       // Not `=>`: whenComplete would wait for the future it removes.
       _fetching.remove(entry.id);
-    }));
+    });
   }
 
-  Future<void> _askPhone(Entry entry) async {
+  Future<bool> _askPhone(Entry entry) async {
     final phone = _phones[entry.source];
-    final number = entry.number;
-    // After a restart the same number is another request.
-    if (phone == null ||
-        phone.socket == null ||
-        number == null ||
-        phone.appRun != entry.appRun) {
-      return;
+    if (phone == null) return false;
+    // One at a time, so that the bodies wait on the phone, not in the
+    // connection in front of the answer to a ping.
+    final turn = phone.asking;
+    final done = Completer<void>();
+    phone.asking = done.future;
+    try {
+      await turn;
+      final number = entry.number;
+      // After a restart the same number is another request.
+      if (!identical(_phones[entry.source], phone) ||
+          phone.socket == null ||
+          number == null ||
+          phone.appRun != entry.appRun) {
+        return false;
+      }
+      final answer = phone.bodies[number] ??= Completer();
+      phone.send({'t': 'body', 'number': number});
+      var isLate = false;
+      final parts = await answer.future.timeout(
+        bodyTimeout,
+        onTimeout: () {
+          isLate = true;
+          return null;
+        },
+      );
+      if (identical(phone.bodies[number], answer)) phone.bodies.remove(number);
+      if (parts == null || _store[entry.id] == null) return isLate;
+      _store.replaceParts(entry, parts);
+      entry.summary.remove('onPhone');
+      return false;
+    } finally {
+      done.complete();
     }
-    final answer = phone.bodies[number] ??= Completer();
-    phone.send({'t': 'body', 'number': number});
-    final parts = await answer.future.timeout(
-      bodyTimeout,
-      onTimeout: () => null,
-    );
-    if (identical(phone.bodies[number], answer)) phone.bodies.remove(number);
-    if (parts == null || _store[entry.id] == null) return;
-    _store.replaceParts(entry, parts);
-    entry.summary.remove('onPhone');
   }
 
   Future<void> _saveSession(HttpRequest request) async {
@@ -1063,6 +1083,9 @@ class _Phone {
 
   /// Bodies asked for, by the number of their request. `null`: not on the phone.
   final bodies = <int, Completer<Uint8List?>>{};
+
+  /// Done when the body asked for last has come, or not.
+  Future<void> asking = Future.value();
 
   void endBodies() {
     for (final answer in bodies.values) {

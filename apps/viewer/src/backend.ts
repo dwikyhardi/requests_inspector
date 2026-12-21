@@ -19,13 +19,16 @@ export interface Backend {
   saveSettings(settings: string): void;
 }
 
-/** The phone kept large parts of a request, and no longer has them: it cleared its list, restarted or disconnected. */
+/** The phone kept large parts of a request, and no longer has them: it cleared its list, restarted or disconnected. Or it did not send them in time. */
 export class PartsGone extends Error {
-  /** What the viewer has: `null` for each part that is gone. */
+  /** What the viewer has: `null` for each part that is missing. */
   readonly parts: string;
-  constructor(parts: string) {
-    super('The phone no longer has this body.');
+  /** The phone did not answer in time: it may still have them. */
+  readonly isLate: boolean;
+  constructor(parts: string, isLate = false) {
+    super(isLate ? 'The phone did not send this body in time.' : 'The phone no longer has this body.');
     this.parts = parts;
+    this.isLate = isLate;
   }
 }
 
@@ -55,7 +58,7 @@ export class WebBackend implements Backend {
 
   async get(path: string) {
     const response = await fetch(this.url(path));
-    if (response.status === 410) throw new PartsGone(await response.text());
+    if (response.status === 410 || response.status === 504) throw new PartsGone(await response.text(), response.status === 504);
     if (!response.ok) throw new Error(`Status ${response.status}`);
     return response.text();
   }

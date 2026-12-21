@@ -342,7 +342,7 @@ test('a session gets the large bodies from the phone first', async () => {
   await page.getByRole('dialog', { name: 'This file may contain secrets' }).getByRole('button', { name: 'Save file' }).click();
   assert.match((await saved).name, /\.session$/);
   assert.deepEqual(asked.sort(), ['/api/requests/29', '/api/requests/30']);
-  await page.getByRole('status').filter({ hasText: 'The phone no longer had 1 large body. The file marks them as not available.' }).waitFor();
+  await page.getByRole('status').filter({ hasText: '1 large body could not be got from the phone. The file marks them as not available.' }).waitFor();
 });
 
 test('typing into the search with 2,000 requests updates the list at once', async () => {

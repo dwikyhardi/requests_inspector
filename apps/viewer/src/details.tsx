@@ -17,7 +17,7 @@ import './details.css';
 
 /** Everything about one request. */
 export function Details({ entry }: { entry: Entry }) {
-  const [loaded, setLoaded] = useState<{ entry: Entry; parts: string[]; isGone?: boolean } | null>(null);
+  const [loaded, setLoaded] = useState<{ entry: Entry; parts: string[]; gone?: PartsGone } | null>(null);
   const [missing, setMissing] = useState<number | null>(null);
   // The chosen tab and the raw view stay the same from one request to the next.
   const [tab, setTab] = useState(0);
@@ -33,7 +33,7 @@ export function Details({ entry }: { entry: Entry }) {
     let isCurrent = true;
     model.loadParts(entry).then(
       (parts) => isCurrent && setLoaded({ entry, parts }),
-      (error) => isCurrent && (error instanceof PartsGone ? setLoaded({ entry, parts: error.parts.split('\n'), isGone: true }) : setMissing(entry.id)),
+      (error) => isCurrent && (error instanceof PartsGone ? setLoaded({ entry, parts: error.parts.split('\n'), gone: error }) : setMissing(entry.id)),
     );
     return () => void (isCurrent = false);
   }, [entry.id]);
@@ -83,7 +83,7 @@ export function Details({ entry }: { entry: Entry }) {
     <section className="details" aria-label="Details">
       {/* Scrolls in a short window, so that the text below keeps its room. */}
       <div className="details-header">
-        <Header entry={entry} parts={parts} isGone={loaded?.entry.id === entry.id && loaded.isGone === true} />
+        <Header entry={entry} parts={parts} gone={loaded?.entry.id === entry.id ? loaded.gone : undefined} />
       </div>
       <div className="details-bar">
         <div className="details-tabs" role="tablist" aria-label="Parts of the request" onKeyDown={onTabKey}>
@@ -136,8 +136,8 @@ export function Details({ entry }: { entry: Entry }) {
   );
 }
 
-/** Everything above the tabs. `parts` is null while they load. `isGone`: the phone no longer has its large parts. */
-function Header({ entry, parts, isGone }: { entry: Entry; parts: string[] | null; isGone: boolean }) {
+/** Everything above the tabs. `parts` is null while they load. `gone`: the large parts the phone kept did not come. */
+function Header({ entry, parts, gone }: { entry: Entry; parts: string[] | null; gone: PartsGone | undefined }) {
   const source = useModel((model) => model.sourceOf(entry));
   const hasPhones = useModel((model) => model.sources.length > 1);
   const original = useModel((model) => (entry.againOf === null ? null : model.entryWithId(entry.againOf)));
@@ -205,7 +205,9 @@ function Header({ entry, parts, isGone }: { entry: Entry; parts: string[] | null
         ))}
       </dl>
       {entry.labels.some((label) => label.includes(' to ')) && <p className="details-note value">{entry.labels.join(', ')}.</p>}
-      {isGone && <p className="details-note warning">The body is no longer available on the phone: it cleared its list, restarted or disconnected before the body was opened here.</p>}
+      {gone && <p className="details-note warning">{gone.isLate
+        ? 'The phone did not send the body in time. Open the request again to try again.'
+        : 'The body is no longer available on the phone: it cleared its list, restarted or disconnected before the body was opened here.'}</p>}
       {entry.cut.length > 0 && <p className="details-note warning">Too large to show completely. The phone sent only the first part.</p>}
       {entry.againOf !== null && (original
         ? <p className="details-note">You sent this again.<Button kind="text" onClick={() => model.select(original)}>Open the first one</Button></p>
