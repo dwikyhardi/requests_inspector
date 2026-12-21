@@ -75,8 +75,48 @@ void main() {
       expect(policy, contains("default-src 'none'"));
       expect(policy, contains("frame-ancestors 'none'"));
       expect(policy, isNot(contains('https:')));
+      // Nothing inside the HTML or made at run time, and no HTML from text.
+      expect(policy, contains("script-src 'self';"));
+      expect(policy, contains("style-src 'self';"));
+      expect(policy, isNot(contains('unsafe')));
+      expect(policy, isNot(contains('blob:')));
+      expect(policy, contains("require-trusted-types-for 'script'"));
       expect(response.headers.value('x-content-type-options'), 'nosniff');
       expect(response.headers.value('access-control-allow-origin'), isNull);
+    });
+
+    test('files have the type the browser needs with nosniff', () async {
+      final types = {
+        'index.html': 'text/html; charset=utf-8',
+        'assets/index.js': 'text/javascript; charset=utf-8',
+        'assets/index.css': 'text/css; charset=utf-8',
+        'fonts/Roboto-Regular.ttf': 'font/ttf',
+        'licenses.txt': 'text/plain; charset=utf-8',
+      };
+      for (final path in types.keys.skip(1)) {
+        File('${page.path}/$path')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(path);
+      }
+      // Lists the files when it starts.
+      final server = await ViewerServer.start(
+        phoneHost: InternetAddress.loopbackIPv4,
+        page: page,
+        computerName: 'Computer',
+      );
+      try {
+        for (final MapEntry(key: path, value: type) in types.entries) {
+          final request = await client.getUrl(
+            server.pageUrl.replace(path: '/$path'),
+          );
+          final response = await request.close();
+          await response.drain<void>();
+          expect(response.statusCode, 200, reason: path);
+          expect(response.headers.value('content-type'), type, reason: path);
+        }
+      } finally {
+        await server.close();
+      }
     });
 
     test('refuses other Host and Origin headers', () async {
@@ -347,6 +387,7 @@ void main() {
 
   test('names can not change the terminal or the page', () {
     expect(ViewerServer.cleanName('\x1b[31mred\x07\u202e', 'x'), '[31mred');
+    expect(ViewerServer.cleanName('Ada\u2067 phone\u2069\u061c', 'x'), 'Ada phone');
     expect(ViewerServer.cleanName('a' * 100, 'x'), hasLength(40));
     expect(ViewerServer.cleanName(' \n', 'fallback'), 'fallback');
     expect(ViewerServer.cleanName(5, 'fallback'), 'fallback');

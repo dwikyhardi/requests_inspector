@@ -12,10 +12,10 @@ import '../enums/requests_methods.dart';
 import '../request_details.dart';
 import '../stopper_filter.dart';
 import 'captured_request.dart';
+import 'frame.dart';
 import 'pairing_code.dart';
 import 'rules.dart';
 import 'unmask.dart';
-import 'wire.dart';
 
 enum LiveViewerStatus { off, connecting, connected, reconnecting }
 

@@ -1,0 +1,24 @@
+{
+  "name": "viewer",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "tsc && vite build",
+    "test": "tsc && node --test \"tests/unit/*.test.ts\"",
+    "test:browser": "node --test --test-concurrency=2 \"tests/browser/*.test.ts\"",
+    "core": "cd core && dart compile js -O2 --csp -m --no-source-maps -o ../src/generated/core.js web/core.dart"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}

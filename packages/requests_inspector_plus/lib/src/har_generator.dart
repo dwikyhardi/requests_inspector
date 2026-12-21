@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
-import '../requests_inspector_plus.dart';
 import 'live_viewer/captured_request.dart';
+import 'request_details.dart';
 
 class HarGenerator {
   const HarGenerator();

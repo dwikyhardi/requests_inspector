@@ -1,0 +1,52 @@
+/* The dialogs: pairing, shortcuts, the stopper, the editor of a request, and the changes of a phone. */
+
+a.button { text-decoration: none; }
+
+/* Pairing --------------------------------------------------------------------------------------- */
+
+.pairing { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px 32px; }
+.pairing-text { width: 23.75rem; max-width: 100%; }
+.pairing-label { margin: 16px 0 2px; font-weight: 500; }
+.pairing-value { font: 1.125rem/1.6 'Roboto Mono', monospace; }
+.pairing-new { margin-top: 8px; }
+.pairing-phone { display: flex; align-items: center; gap: 8px; }
+.pairing-qr { width: 220px; text-align: center; }
+.qr { display: block; width: 220px; height: 220px; margin-bottom: 8px; }
+
+/* Shortcuts ------------------------------------------------------------------------------------- */
+
+.shortcuts { border-collapse: collapse; }
+.shortcuts th { padding: 4px 32px 4px 0; font-weight: 700; text-align: left; white-space: pre; vertical-align: top; }
+.shortcuts td { padding: 4px 0; }
+
+/* Fields ---------------------------------------------------------------------------------------- */
+
+/* Two fields next to each other, or below each other when there is no room. */
+.form-dialog > .dialog-body { container-type: inline-size; }
+.dialog-form { display: flex; flex-direction: column; gap: 14px; }
+.field-pair { display: grid; grid-template-columns: var(--first, 8.125rem) minmax(0, 1fr); gap: 14px 10px; align-items: start; }
+.field-pair.halves { --first: minmax(0, 1fr); gap: 16px; }
+.field-pair.wide-first { --first: 23.75rem; }
+.field-pair.middle-first { --first: 13.75rem; }
+@container (width < 26.25rem) {
+  .field-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Lines of 1.25rem, and the padding and border of a field. */
+.field > textarea.address-area { min-height: var(--control); resize: none; padding-block: calc((var(--control) - 1.25rem - 2px) / 2); }
+.field > textarea.editor-part { min-height: calc(2.5rem + 18px); max-height: calc(17.5rem + 18px); }
+.field > textarea.rule-headers { min-height: calc(2.5rem + 18px); max-height: calc(10rem + 18px); }
+.field > textarea.rule-body { min-height: calc(5rem + 18px); max-height: calc(17.5rem + 18px); }
+
+.dialog-form .check { padding-left: 10px; }
+/* Like a row of a list, with the switch at the end. */
+.switch-list > .check { flex-direction: row-reverse; justify-content: space-between; min-height: 3rem; padding-left: 0; }
+.rule-part { margin-top: 16px; }
+.redirect-address { color: var(--text); }
+
+/* Changes on a phone ---------------------------------------------------------------------------- */
+
+.rule-list { margin: 12px 0 0; padding: 0; list-style: none; }
+.rule-list > li { display: flex; align-items: center; gap: 14px; min-height: 3rem; padding: 4px 0; }
+.rule-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.rules-problem { padding-top: 12px; }

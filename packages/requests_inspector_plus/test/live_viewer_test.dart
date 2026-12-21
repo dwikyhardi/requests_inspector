@@ -12,9 +12,10 @@ import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/live_viewer_panel.dart';
 import 'package:requests_inspector_plus/src/live_viewer/pairing_code.dart';
 import 'package:requests_inspector_plus/src/live_viewer/unmask.dart';
+import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 import 'package:requests_inspector_plus/src/live_viewer/wire.dart';
 
-/// The connection itself is tested in `apps/viewer/test`, with the real server.
+/// The connection itself is tested in `apps/viewer/core/test`, with the real server.
 void main() {
   final masker = SensitiveDataMasker();
 

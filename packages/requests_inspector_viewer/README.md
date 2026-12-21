@@ -15,6 +15,7 @@ requests_inspector_viewer
 ```
 
 The browser opens, and the terminal shows an address, a code and a QR code.
+The command needs only Dart: the page is a plain web page that comes with it.
 
 In the app, open the inspector, choose **Show on a computer** in its menu (⋮), type
 the address and the code, and press **Connect**. New requests now appear on the
@@ -197,5 +198,7 @@ Captured requests often hold real tokens and personal data, so:
 
 ## License
 
-MIT. The page includes the fonts Roboto and Roboto Mono (Apache License 2.0) and
-Noto (SIL Open Font License 1.1). Their licenses are part of the package.
+MIT. The page includes React (MIT), the fonts Roboto and Roboto Mono and Material
+icons (Apache License 2.0), and code of the Dart SDK and of Dart packages (mostly
+BSD). Their licenses are part of the package, and the page shows them under
+**Licenses**.

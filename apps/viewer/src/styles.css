@@ -1,0 +1,211 @@
+@font-face { font-family: Roboto; src: url('/fonts/Roboto-Regular.ttf'); font-weight: 400; font-display: block; }
+@font-face { font-family: Roboto; src: url('/fonts/Roboto-Medium.ttf'); font-weight: 500; font-display: block; }
+@font-face { font-family: Roboto; src: url('/fonts/Roboto-Bold.ttf'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'Roboto Mono'; src: url('/fonts/RobotoMono-Regular.ttf'); font-display: block; }
+
+/* Sizes of text and of what holds text are in rem, so that larger text in the browser works. */
+:root {
+  color-scheme: dark;
+  --page: #191a1c;
+  --bar: #232529;
+  --raised: #2d3035;
+  --line: #34363b;
+  --edge: #45484f;
+  --text: #ced0d6;
+  --quiet: #9da0a8;
+  --link: #83acfc;
+  --selected: #25324d;
+  --hover: #1f2123;
+  --worked: #73bd79;
+  --slow: #cf8e6d;
+  --problem: #f75464;
+  --changed: #c77dbb;
+  --waiting: var(--link);
+  /* Behind the chosen item on the left, and behind what waits for an answer. */
+  --chosen: rgb(86 168 245 / 10%);
+  --changed-banner: rgb(199 125 187 / 15%);
+  --changed-banner-text: #e6bfdf;
+  /* Behind the text that was searched. */
+  --match: rgb(207 142 109 / 40%);
+
+  --small: 0.8125rem;
+  --mono: 0.78125rem/1.6 'Roboto Mono', monospace;
+  /* All buttons, text boxes and dropdowns. */
+  --control: 2.125rem;
+
+  scrollbar-color: var(--edge) transparent;
+}
+/* The same colors where they are hard to read. */
+.on-selected { --problem: #f86f7d; --changed: #cc88c1; }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text);
+  font: 0.90625rem/1.45 Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, p, dl, dd, dt { margin: 0; font: inherit; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: -1px; }
+::selection { background: rgb(131 172 252 / 35%); }
+
+.quiet { color: var(--quiet); }
+.small { color: var(--quiet); font-size: var(--small); }
+.mono { font: var(--mono); }
+.warning { color: var(--slow); }
+.error { color: var(--problem); }
+.strong { font-weight: 600; }
+/* Text from a request. It must not change the direction of the text next to it. */
+.value { unicode-bidi: isolate; white-space: pre-wrap; }
+.one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.worked { color: var(--worked); }
+.slow { color: var(--slow); }
+.problem { color: var(--problem); }
+.changed { color: var(--changed); }
+.waiting { color: var(--waiting); }
+
+/* There is always a word next to it. */
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+/* Buttons --------------------------------------------------------------------------------------- */
+
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px; flex: none;
+  height: var(--control); padding: 0 12px;
+  border: 1px solid var(--edge); border-radius: 6px;
+  background: var(--raised);
+  font-weight: 500; white-space: nowrap;
+}
+.button:hover:enabled { background: #35383e; }
+.button:disabled { color: var(--quiet); }
+.button.primary { border-color: transparent; background: var(--link); color: var(--page); }
+.button.primary:hover:enabled { background: #97b9fc; }
+.button.primary:focus-visible { outline-color: var(--text); outline-offset: 1px; }
+.button.primary:disabled { background: rgb(206 208 214 / 12%); color: rgb(206 208 214 / 55%); }
+.button.text, .button.icon { border-color: transparent; background: none; }
+.button.text { min-height: 1.75rem; height: auto; padding: 0 6px; color: var(--link); }
+.button.text:disabled { color: var(--quiet); }
+.button.icon { width: 1.75rem; height: 1.75rem; padding: 0; color: var(--quiet); }
+.button.icon:disabled { opacity: 0.4; }
+.button.text:hover:enabled, .button.icon:hover:enabled { background: rgb(131 172 252 / 10%); }
+.icon-image { flex: none; width: 1.125rem; height: 1.125rem; fill: currentColor; }
+
+/* Fields ---------------------------------------------------------------------------------------- */
+
+input, select, textarea { font: inherit; color: inherit; }
+.field { position: relative; display: block; min-width: 0; }
+.field > input, .field > select, .field > textarea {
+  display: block; width: 100%; height: var(--control); padding: 0 15px;
+  border: 1px solid var(--edge); border-radius: 6px; outline: none;
+  background: var(--page);
+}
+.field > textarea { height: auto; padding-block: 8px; resize: none; field-sizing: content; min-height: 4rem; max-height: 19rem; }
+.field > select { appearance: none; padding-right: 2rem; text-overflow: ellipsis; cursor: pointer; }
+.field > .icon-image { position: absolute; right: 10px; top: calc((var(--control) - 1.125rem) / 2); pointer-events: none; }
+.field > :is(input, select, textarea):focus { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.field > :is(input, select, textarea):disabled { color: var(--quiet); cursor: default; }
+.field > .mono { font: var(--mono); }
+.field.invalid > :is(input, select, textarea) { border-color: var(--problem); }
+::placeholder { color: var(--quiet); opacity: 1; }
+/* The label is inside an empty field, and on its border otherwise. */
+.field > .label {
+  position: absolute; left: 11px; top: -0.5rem; max-width: calc(100% - 22px); padding: 0 4px;
+  background: linear-gradient(var(--bar) 50%, var(--page) 50%);
+  color: var(--quiet); font-size: 0.6875rem; line-height: 1rem; pointer-events: none;
+}
+.field > :is(input, textarea):placeholder-shown:not(:focus) ~ .label {
+  top: 0.4rem; background: none; font-size: inherit; line-height: 1.45;
+}
+.field.labelled > :is(input, textarea):not(:focus)::placeholder { color: transparent; }
+.field > .below { display: block; padding: 4px 16px 0; color: var(--quiet); font-size: var(--small); }
+.field.invalid > .below { color: var(--problem); }
+
+.check { display: flex; align-items: center; gap: 10px; min-height: 2.1875rem; cursor: pointer; }
+.check:has(:disabled) { color: var(--quiet); cursor: default; }
+.check > input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--link); cursor: inherit; }
+.check > .switch {
+  appearance: none; position: relative; width: 2.5rem; height: 1.375rem;
+  border: 2px solid var(--edge); border-radius: 1rem; background: var(--page);
+}
+.check > .switch::before {
+  content: ''; position: absolute; left: 3px; top: calc(50% - 0.375rem); width: 0.75rem; height: 0.75rem;
+  border-radius: 50%; background: var(--quiet); transition: translate 0.1s;
+}
+.check > .switch:checked { border-color: var(--link); background: var(--link); }
+.check > .switch:checked::before { translate: 1.125rem; background: var(--page); }
+.check > .switch:disabled { opacity: 0.5; }
+.check > input:focus-visible { outline-offset: 2px; }
+
+/* Menus, tooltips and messages ------------------------------------------------------------------ */
+
+[popover] { margin: 0; inset: auto; border: 1px solid var(--edge); background: var(--raised); color: var(--text); }
+.menu { min-width: 11rem; max-width: min(26rem, calc(100vw - 16px)); padding: 5px; border-radius: 7px; overflow: auto; overscroll-behavior: contain; }
+.menu-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 2.1875rem; padding: 4px 10px;
+  border: 0; border-radius: 5px; background: none; text-align: left;
+}
+.menu-item:is(:hover:enabled, :focus) { background: var(--selected); outline: none; }
+.menu-item:disabled { color: var(--quiet); }
+.menu-item > .box { flex: none; width: 1.125rem; height: 1.125rem; border: 2px solid var(--quiet); border-radius: 2px; }
+.menu-item[aria-checked='true'] > .box { border-color: var(--link); background: var(--link); color: var(--page); }
+.menu-item > .box > .icon-image { display: block; width: 100%; height: 100%; }
+.menu-title { padding: 8px 10px 2px; color: var(--quiet); font-size: var(--small); }
+.menu-note { max-width: 17rem; padding: 0 10px 8px; color: var(--quiet); font-size: var(--small); }
+.menu-line { height: 1px; margin: 4px 0; border: 0; background: var(--line); }
+
+.tip { max-width: 24rem; padding: 4px 8px; border-radius: 5px; font-size: var(--small); pointer-events: none; }
+.message { inset: auto auto 14px 50%; translate: -50%; width: min(420px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 7px; }
+
+/* Dialogs --------------------------------------------------------------------------------------- */
+
+dialog {
+  width: fit-content; max-width: calc(100vw - 32px); max-height: calc(100dvh - 48px);
+  padding: 0; border: 1px solid var(--edge); border-radius: 7px;
+  background: var(--bar); color: var(--text);
+}
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgb(0 0 0 / 54%); }
+.dialog-title { padding: 23px 23px 14px; font-size: 1.125rem; font-weight: 600; }
+/* Room above for the label of a field, which is on the border. */
+.dialog-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 23px 7px; }
+.dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 16px 23px 23px; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; align-items: flex-start; gap: 10px; }
+.row > .grow, .grow { flex: 1; min-width: 0; }
+
+/* Two panes with a line between them that can be dragged ----------------------------------------- */
+
+.split { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.split.column { flex-direction: column; }
+.split > .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.split > .pane:not(.grow) { flex: none; }
+.split > .handle { position: relative; z-index: 1; flex: none; background: var(--line); touch-action: none; }
+/* The line is thin, but easy to catch. */
+.split > .handle::before { content: ''; position: absolute; }
+/* Only along the line, so that it never makes the page wider. */
+.split.column > .handle::before { inset: -4px 0; }
+.split:not(.column) > .handle::before { inset: 0 -4px; }
+.split.column > .handle { height: 1px; cursor: row-resize; }
+.split:not(.column) > .handle { width: 1px; cursor: col-resize; }
+
+/* The page -------------------------------------------------------------------------------------- */
+
+.page { display: flex; flex-direction: column; height: 100%; }
+.page > * { border-bottom: 1px solid var(--line); }
+.page > .main { border: 0; }
+.main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.stopped { padding: 10px 16px; background: var(--raised); color: #f86f7d; }
+.banner { display: flex; align-items: center; gap: 8px; min-height: 2.5rem; padding: 6px 16px; font-size: 0.875rem; background: var(--chosen); }
+.banner > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.banner.changes { background: var(--changed-banner); color: var(--changed-banner-text); }
+.banner.changes .button.text:enabled { color: inherit; }
+.welcome { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 24px; }
+.welcome > div { margin: auto; }
+.welcome h1 { margin-bottom: 12px; font-size: 1.25rem; font-weight: 600; }
+.note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 3.75rem; padding: 8px 18px; color: var(--quiet); }

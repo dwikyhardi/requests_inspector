@@ -100,6 +100,7 @@ class ViewerServer {
   final _pages = <WebSocket>{};
   final _commands = <String, _Command>{};
   final _newEntries = <Entry>[];
+  final _removedIds = <int>[];
   Timer? _newEntriesTimer;
   int _lastSource = 0;
 
@@ -403,12 +404,16 @@ class ViewerServer {
   }
 
   void _add(Entry entry) {
-    final removed = _store.add(entry);
+    _removedIds.addAll(_store.add(entry));
     _newEntries.add(entry);
-    if (removed.isNotEmpty) _broadcast({'t': 'removed', 'ids': removed});
-    // The page draws at most ten times per second, however busy the app is.
+    // The page draws at most ten times per second, however busy the app is,
+    // also when each new request pushes out the oldest one.
     _newEntriesTimer ??= Timer(const Duration(milliseconds: 100), () {
       _newEntriesTimer = null;
+      if (_removedIds.isNotEmpty) {
+        _broadcast({'t': 'removed', 'ids': [..._removedIds]});
+        _removedIds.clear();
+      }
       _newEntries.removeWhere((entry) => _store[entry.id] == null);
       _broadcast({'t': 'entries', 'items': _newEntries});
       _newEntries.clear();
@@ -527,12 +532,13 @@ class ViewerServer {
     response.headers
       ..set(
         'content-security-policy',
-        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-            "font-src 'self' data:; connect-src 'self' "
+        "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; font-src 'self'; connect-src 'self' "
             'ws://127.0.0.1:$pagePort ws://localhost:$pagePort; '
-            "worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; "
-            "form-action 'none'; frame-ancestors 'none'",
+            "worker-src 'self'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'; "
+            // Captured text can never become HTML or a script on the page.
+            "require-trusted-types-for 'script'; trusted-types viewer",
       )
       ..set('x-content-type-options', 'nosniff')
       ..set('x-frame-options', 'DENY')
@@ -743,6 +749,7 @@ class ViewerServer {
         case 'clear':
           _store.removeWhere((_) => true);
           _newEntries.clear();
+          _removedIds.clear();
           for (final phone in _phones.values) {
             phone.dropped = 0;
           }
@@ -925,11 +932,10 @@ class ViewerServer {
 
   static String _contentType(String path) => switch (p.extension(path)) {
     '.html' => 'text/html; charset=utf-8',
-    '.js' || '.mjs' => 'text/javascript; charset=utf-8',
-    '.json' => 'application/json',
-    '.wasm' => 'application/wasm',
-    '.png' => 'image/png',
-    '.woff2' => 'font/woff2',
+    '.js' => 'text/javascript; charset=utf-8',
+    '.css' => 'text/css; charset=utf-8',
+    '.ttf' => 'font/ttf',
+    '.txt' => 'text/plain; charset=utf-8',
     _ => 'application/octet-stream',
   };
 
@@ -945,7 +951,7 @@ class ViewerServer {
     if (name is! String) return fallback;
     final clean = name
         .replaceAll(
-          RegExp(r'[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e]'),
+          RegExp(r'[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069]'),
           '',
         )
         .trim();

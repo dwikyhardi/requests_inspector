@@ -7,7 +7,7 @@ Monorepo for the Flutter API inspector published as
 | --- | --- |
 | [`packages/requests_inspector_plus`](packages/requests_inspector_plus) | The Flutter package: log, search, mask, stop and share API requests inside your app. |
 | [`packages/requests_inspector_viewer`](packages/requests_inspector_viewer) | The `requests_inspector_viewer` command: see the same traffic live on your computer. |
-| [`apps/viewer`](apps/viewer) | Flutter web source of the page inside the command. Not published. |
+| [`apps/viewer`](apps/viewer) | Source of the page inside the command: React and TypeScript, built with Vite. Not published. |
 | [`images`](images) | README images. Published versions link to this folder, so keep the file names. |
 
 Start with the [package README](packages/requests_inspector_plus/README.md).

@@ -1,0 +1,402 @@
+[
+  {
+    "name": "GET with a query and masked values",
+    "summary": {
+      "id": 1,
+      "source": "a",
+      "method": "GET",
+      "url": "https://shop.example/v1/orders",
+      "query": "page=2&q=a+b%26c&token=***",
+      "name": "",
+      "operation": null,
+      "status": 200,
+      "duration": 120,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"accept\":\"application/json\",\"Authorization\":\"***\"}",
+      "{\"page\":2,\"q\":\"a b&c\",\"ids\":[1,2],\"big\":12345678901234567890,\"token\":\"***\"}",
+      "null",
+      "null",
+      "{\"content-type\":[\"application/json\"],\"x-a\":[\"1\",\"2\"],\"Set-Cookie\":[\"***\"]}",
+      "{\"items\":[{\"id\":12345678901234567890,\"price\":1.10}],\"next\":null}"
+    ]
+  },
+  {
+    "name": "GET with a query in the address and keys that are numbers",
+    "summary": {
+      "id": 2,
+      "source": "a",
+      "method": "GET",
+      "url": "https://shop.example/search?lang=en",
+      "query": "z=1&10=2&2=3",
+      "name": "",
+      "operation": null,
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"10\":\"ten\",\"accept\":\"*/*\"}",
+      "{\"z\":\"1\",\"10\":\"2\",\"2\":\"3\"}",
+      "null",
+      "null",
+      "{\"2\":[\"b\"],\"1\":[\"a\"]}",
+      "{\"2\":\"b\",\"1\":\"a\"}"
+    ]
+  },
+  {
+    "name": "POST JSON as in the old test",
+    "summary": {
+      "id": 3,
+      "source": "a",
+      "method": "POST",
+      "url": "https://example.com/users",
+      "query": "",
+      "name": "",
+      "operation": null,
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [
+        "Faked"
+      ],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/json\"}",
+      "{\"page\":12345678901234567890,\"q\":\"a b&c\"}",
+      "{\"id\":12345678901234567890,\"name\":\"it's\"}",
+      "null",
+      "{\"x-a\":[\"1\",\"2\"]}",
+      "{\"id\":12345678901234567890}"
+    ]
+  },
+  {
+    "name": "POST JSON with numbers at the edges",
+    "summary": {
+      "id": 4,
+      "source": "a",
+      "method": "POST",
+      "url": "https://example.com/measure",
+      "query": "",
+      "name": "",
+      "operation": null,
+      "status": 201,
+      "duration": 2500,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [
+        "Slowed",
+        "Faked"
+      ],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/json; charset=utf-8\",\"x-count\":3}",
+      "{\"tiny\":0.1e400,\"negative\":-0,\"small\":1E-7,\"exp\":-2.5e+3}",
+      "{\"huge\":0.1e400,\"price\":1.10,\"id\":-12345678901234567890,\"list\":[1,-0.0,1e999]}",
+      "null",
+      "{\"content-type\":[\"application/json\"],\"x-total\":[\"12345678901234567890\"]}",
+      "[1,-0.0,1e999,12345678901234567890]"
+    ]
+  },
+  {
+    "name": "GraphQL with variables in the body",
+    "summary": {
+      "id": 5,
+      "source": "a",
+      "method": "POST",
+      "url": "https://api.example/graphql",
+      "query": "",
+      "name": "",
+      "operation": "GetUser",
+      "status": 200,
+      "duration": 80,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/json\"}",
+      "null",
+      "{\"operationName\":\"GetUser\",\"variables\":{\"id\":12345678901234567890},\"query\":\"query GetUser($id: ID!) { user(id: $id) { name ... on Admin { role } } }\"}",
+      "null",
+      "{\"content-type\":[\"application/json\"]}",
+      "{\"data\":{\"user\":{\"name\":\"Ada\",\"role\":\"admin\"}}}"
+    ]
+  },
+  {
+    "name": "GraphQL link with separate variables",
+    "summary": {
+      "id": 6,
+      "source": "a",
+      "method": "POST",
+      "url": "https://api.example/graphql",
+      "query": "",
+      "name": "",
+      "operation": "GetUser",
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/json\"}",
+      "null",
+      "\"query GetUser($id: ID!) {\\n  user(id: $id) {\\n    name\\n  }\\n}\"",
+      "{\"id\":\"7\",\"limit\":3}",
+      "{\"content-type\":[\"application/json\"]}",
+      "{\"data\":{\"user\":{\"name\":\"Ada\"}}}"
+    ]
+  },
+  {
+    "name": "GraphQL link with large numbers in the variables",
+    "summary": {
+      "id": 7,
+      "source": "a",
+      "method": "POST",
+      "url": "https://api.example/graphql",
+      "query": "",
+      "name": "",
+      "operation": "GetUser",
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/json\"}",
+      "null",
+      "\"query GetUser($id: ID!) { user(id: $id) { name } }\"",
+      "{\"id\":12345678901234567890,\"ratio\":1.0}",
+      "null",
+      "null"
+    ]
+  },
+  {
+    "name": "Form data with files",
+    "summary": {
+      "id": 8,
+      "source": "a",
+      "method": "POST",
+      "url": "https://example.com/upload",
+      "query": "",
+      "name": "",
+      "operation": null,
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": "upload",
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"multipart/form-data; boundary=--x\"}",
+      "null",
+      "{\"$formData\":{\"fields\":[[\"a\",\"@/etc/passwd\"],[\"note\",\"it's\"]],\"files\":[[\"file\",\"a.txt\",3],[\"photo\",null,12]]}}",
+      "null",
+      "null",
+      "{\"ok\":true}"
+    ]
+  },
+  {
+    "name": "Form fields",
+    "summary": {
+      "id": 9,
+      "source": "a",
+      "method": "POST",
+      "url": "https://example.com/login",
+      "query": "",
+      "name": "",
+      "operation": null,
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"Content-Type\":\"application/x-www-form-urlencoded\"}",
+      "null",
+      "{\"id\":12345678901234567890,\"q\":\"a b&c\"}",
+      "null",
+      "null",
+      "null"
+    ]
+  },
+  {
+    "name": "WebSocket",
+    "summary": {
+      "id": 10,
+      "source": "a",
+      "method": "WS",
+      "url": "wss://api.example/graphql",
+      "query": "",
+      "name": "OnMessage",
+      "operation": "OnMessage",
+      "status": 200,
+      "duration": null,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": "websocket",
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "null",
+      "null",
+      "\"subscription OnMessage { message { text } }\"",
+      "{\"room\":7}",
+      "null",
+      "{\"data\":{\"message\":{\"text\":\"hi\"}}}"
+    ]
+  },
+  {
+    "name": "Text body",
+    "summary": {
+      "id": 11,
+      "source": "a",
+      "method": "PUT",
+      "url": "https://example.com/notes/1",
+      "query": "",
+      "name": "",
+      "operation": null,
+      "status": 204,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"text/plain\"}",
+      "null",
+      "\"Hello,\\nit's me 🙂\"",
+      "null",
+      "{\"content-type\":[\"text/plain\"]}",
+      "\"OK\""
+    ]
+  },
+  {
+    "name": "Cut parts",
+    "summary": {
+      "id": 12,
+      "source": "a",
+      "method": "POST",
+      "url": "https://example.com/import",
+      "query": "",
+      "name": "",
+      "operation": null,
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [
+        "requestBody",
+        "responseBody"
+      ],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/json\"}",
+      "null",
+      "\"{\\\"items\\\":[{\\\"id\\\":1},{\\\"id\\\"\"",
+      "null",
+      "{\"content-length\":[\"99999999\"]}",
+      "\"[{\\\"a\\\":12345678901234567890},{\\\"b\\\"\""
+    ]
+  },
+  {
+    "name": "No answer, with a name from the app",
+    "summary": {
+      "id": 13,
+      "source": "a",
+      "method": "GET",
+      "url": "https://example.com/profile",
+      "query": "",
+      "name": "Profile",
+      "operation": null,
+      "status": null,
+      "duration": null,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [
+        "Redirected to http://10.0.0.2:8080"
+      ],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"accept\":\"application/json\"}",
+      "{}",
+      "null",
+      "null",
+      "null",
+      "null"
+    ]
+  }
+]

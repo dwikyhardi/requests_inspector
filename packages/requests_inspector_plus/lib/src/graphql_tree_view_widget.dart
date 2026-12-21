@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'helpers/graphql_document.dart';
 import 'helpers/search_helper.dart';
 import 'inspector_controller.dart';
 import 'shared_widgets/highlighted_text.dart';
@@ -35,31 +36,11 @@ class GraphqlTreeView extends StatelessWidget {
   /// It must stay in sync with how the tree assigns match offsets so that the
   /// total match count reserved by the parent equals the sum consumed by the
   /// rendered nodes.
-  static String flatten(String query) {
-    final nodes = _parse(query);
-    final lines = <String>[];
-
-    void walk(_GqlNode node) {
-      if (!node.isBlock) {
-        lines.add(node.header);
-        return;
-      }
-      lines.add(node.openLineText);
-      for (final child in node.children!) {
-        walk(child);
-      }
-      lines.add('}');
-    }
-
-    for (final node in nodes) {
-      walk(node);
-    }
-    return lines.join('\n');
-  }
+  static String flatten(String query) => flattenGraphql(query);
 
   @override
   Widget build(BuildContext context) {
-    final nodes = _parse(data);
+    final nodes = parseGraphql(data);
 
     var offset = matchIndexOffset;
     for (final node in nodes) {
@@ -77,7 +58,7 @@ class GraphqlTreeView extends StatelessWidget {
     );
   }
 
-  int _assignOffsets(_GqlNode node, int offset) {
+  int _assignOffsets(GraphqlNode node, int offset) {
     if (!node.isBlock) {
       node.headerOffset = offset;
       node.headerMatches =
@@ -107,7 +88,7 @@ class GraphqlTreeView extends StatelessWidget {
     return offset;
   }
 
-  Widget _buildNode(_GqlNode node, {bool isRoot = false}) {
+  Widget _buildNode(GraphqlNode node, {bool isRoot = false}) {
     if (!node.isBlock) {
       return Padding(
         padding: const EdgeInsets.only(left: 12.0),
@@ -134,155 +115,6 @@ class GraphqlTreeView extends StatelessWidget {
       ],
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Parsing
-  // ---------------------------------------------------------------------------
-
-  static List<_GqlNode> _parse(String source) {
-    final tokens = _tokenize(source);
-    final parser = _Parser(tokens);
-    return parser.parseDocument();
-  }
-
-  /// Splits [source] into `{`, `}`, and "word" tokens. Parentheses/brackets are
-  /// kept glued to their preceding name (so `field(a: 1, b: 2)` is one token),
-  /// while top-level whitespace and commas act as separators.
-  static List<String> _tokenize(String source) {
-    final tokens = <String>[];
-    final buffer = StringBuffer();
-    var depth = 0;
-
-    void flush() {
-      final value = buffer.toString().trim();
-      if (value.isNotEmpty) tokens.add(value);
-      buffer.clear();
-    }
-
-    for (var i = 0; i < source.length; i++) {
-      final char = source[i];
-      if (depth == 0) {
-        if (char == '{' || char == '}') {
-          flush();
-          tokens.add(char);
-        } else if (char == '(' || char == '[') {
-          depth++;
-          buffer.write(char);
-        } else if (char == ',' ||
-            char == ' ' ||
-            char == '\n' ||
-            char == '\t' ||
-            char == '\r') {
-          flush();
-        } else {
-          buffer.write(char);
-        }
-      } else {
-        if (char == '(' || char == '[') depth++;
-        if (char == ')' || char == ']') depth--;
-        buffer.write(char);
-      }
-    }
-    flush();
-    return tokens;
-  }
-}
-
-class _Parser {
-  _Parser(this._tokens);
-
-  final List<String> _tokens;
-  var _pos = 0;
-
-  /// Parses the top level of a document, where definitions
-  /// (`query Name { ... }`, `fragment X on Y { ... }`, shorthand `{ ... }`)
-  /// carry multi-word headers.
-  List<_GqlNode> parseDocument() {
-    final nodes = <_GqlNode>[];
-    final pendingWords = <String>[];
-
-    while (_pos < _tokens.length) {
-      final token = _tokens[_pos];
-      if (token == '{') {
-        _pos++;
-        final children = _parseSelectionSet();
-        nodes.add(_GqlNode(pendingWords.join(' '), children));
-        pendingWords.clear();
-      } else if (token == '}') {
-        _pos++;
-      } else {
-        pendingWords.add(token);
-        _pos++;
-      }
-    }
-
-    for (final word in pendingWords) {
-      nodes.add(_GqlNode(word));
-    }
-    return nodes;
-  }
-
-  /// Parses a selection set (the content between a matching pair of braces).
-  /// Each selection is a single field; a trailing `{` turns the preceding
-  /// field (or `... on Type` inline fragment) into a collapsible block.
-  List<_GqlNode> _parseSelectionSet() {
-    final nodes = <_GqlNode>[];
-
-    while (_pos < _tokens.length) {
-      final token = _tokens[_pos];
-      if (token == '}') {
-        _pos++;
-        break;
-      }
-      if (token == '{') {
-        _pos++;
-        final children = _parseSelectionSet();
-        final header = _takeHeaderFor(nodes);
-        nodes.add(_GqlNode(header, children));
-        continue;
-      }
-      nodes.add(_GqlNode(token));
-      _pos++;
-    }
-    return nodes;
-  }
-
-  /// Removes and joins the trailing leaf node(s) that form the header for a
-  /// block. Handles the simple `fieldName` case as well as the
-  /// `... on TypeName` inline-fragment case.
-  String _takeHeaderFor(List<_GqlNode> nodes) {
-    if (nodes.isEmpty || nodes.last.isBlock) return '';
-
-    var header = nodes.removeLast().header;
-
-    if (nodes.length >= 2 &&
-        !nodes[nodes.length - 1].isBlock &&
-        nodes[nodes.length - 1].header == 'on' &&
-        !nodes[nodes.length - 2].isBlock &&
-        nodes[nodes.length - 2].header == '...') {
-      final on = nodes.removeLast().header;
-      final spread = nodes.removeLast().header;
-      header = '$spread $on $header';
-    }
-    return header;
-  }
-}
-
-class _GqlNode {
-  _GqlNode(this.header, [this.children]);
-
-  final String header;
-  final List<_GqlNode>? children;
-
-  int headerOffset = 0;
-  int headerMatches = 0;
-  int closeOffset = 0;
-  int closeMatches = 0;
-  int subtreeMatches = 0;
-
-  bool get isBlock => children != null;
-
-  String get openLineText => header.isEmpty ? '{' : '$header {';
 }
 
 class _GqlExpansionTile extends StatefulWidget {

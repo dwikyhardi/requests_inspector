@@ -42,22 +42,46 @@ jobs:
         working-directory: packages/requests_inspector_viewer
     steps:
       - uses: actions/checkout@v4
+      # For apps/viewer/core, the Dart code that the page compiles to JavaScript.
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.0'
           channel: stable
           cache: true
+      # The version is `engines` in package.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/viewer/package.json
+          cache: npm
+          cache-dependency-path: apps/viewer/package-lock.json
       - run: dart pub get
       - run: dart analyze --fatal-infos
       - run: dart test
       - name: Check that the command works without Flutter
         run: '! dart pub deps --no-dev --style=list | grep -E "^ *- flutter"'
-      - run: flutter pub get
-        working-directory: apps/viewer
-      - run: flutter analyze --no-pub
-        working-directory: apps/viewer
-      - run: flutter test --no-pub
-        working-directory: apps/viewer
       - run: dart tool/build_page.dart
-      - name: Check that the built page is part of the published files
-        run: dart pub publish --dry-run 2>&1 | tee /dev/stderr | grep -q main.dart.js
+      - run: flutter analyze --no-pub
+        working-directory: apps/viewer/core
+      - run: flutter test --no-pub
+        working-directory: apps/viewer/core
+      - run: npm test
+        working-directory: apps/viewer
+      # In Google Chrome, which the runner has.
+      - run: npm run test:browser
+        working-directory: apps/viewer
+      - name: Check the built page and that all of it is published
+        shell: bash
+        run: |
+          page=lib/src/page
+          ls $page/index.html $page/licenses.txt $page/assets/*.js $page/assets/*.css
+          # No address of another host: the page loads nothing from the internet.
+          if grep -Ei '(https?:)?//' $page/index.html; then exit 1; fi
+          # Nothing of the Flutter page is left.
+          if find $page -name main.dart.js -o -name 'flutter*' -o -name 'canvaskit*' \
+            -o -name '*.wasm' -o -name '*Manifest*' -o -name NOTICES -o -name fallback_fonts | grep .; then
+            exit 1
+          fi
+          dart pub publish --dry-run | tee "$RUNNER_TEMP/published.txt"
+          for file in $(find $page -type f); do
+            grep -qF "── ${file##*/} (" "$RUNNER_TEMP/published.txt" || { echo "::error::$file is not published"; exit 1; }
+          done

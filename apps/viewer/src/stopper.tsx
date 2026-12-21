@@ -1,0 +1,50 @@
+import { useState } from 'react';
+import { Button, Dialog, Select, show, Switch, TextField } from './controls.tsx';
+import { integerOf } from './forms.ts';
+import { editableMethods, type Source } from './model.ts';
+import { model } from './store.ts';
+import './dialogs.css';
+
+/** Chooses what one phone pauses, like the Stopper on the phone itself. */
+export async function showStopper(source: Source): Promise<void> {
+  await show((close) => <Stopper source={source} onClose={close} />);
+}
+
+function Stopper({ source, onClose }: { source: Source; onClose: () => void }) {
+  const { pause } = source;
+  const [requests, setRequests] = useState(pause.requests === true);
+  const [responses, setResponses] = useState(pause.responses === true);
+  const [method, setMethod] = useState(pause.method ?? '');
+  const [url, setUrl] = useState(pause.url ?? '');
+  const [status, setStatus] = useState(`${pause.status ?? ''}`);
+
+  const apply = () => {
+    model.setPause(source, { requests, responses, method: method || null, url: url.trim(), status: integerOf(status) });
+    onClose();
+  };
+  return (
+    <Dialog
+      title={<>Pause and edit on <span className="value">{source.name}</span></>} width={488} className="form-dialog" onClose={onClose}
+      actions={<>
+        <Button kind="text" onClick={onClose}>Cancel</Button>
+        <Button kind="primary" onClick={apply}>Apply</Button>
+      </>}
+    >
+      <div className="dialog-form">
+        <p>A paused request waits for you. After one minute without an answer it continues unchanged.</p>
+        <div className="switch-list">
+          <Switch checked={requests} onCheck={setRequests}>Pause requests before they are sent</Switch>
+          <Switch checked={responses} onCheck={setResponses}>Pause responses before the app gets them</Switch>
+        </div>
+        <TextField label="Only when the address contains (optional)" value={url} onText={setUrl} />
+        <div className="field-pair halves">
+          <Select label="Method of requests" value={method} options={[['', 'All'], ...editableMethods.map((method) => [method, method] as const)]} onText={setMethod} />
+          <TextField
+            label="Status of responses" placeholder="All" inputMode="numeric" value={status}
+            onText={(text) => setStatus(text.replace(/\D/g, '').slice(0, 3))}
+          />
+        </div>
+      </div>
+    </Dialog>
+  );
+}

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show compute;
 
 import '../helpers/graphql_helper.dart';
 import '../request_details.dart';
@@ -30,16 +29,20 @@ const maxPartLength = 10 * 1024 * 1024;
 const cutPartLength = 256 * 1024;
 
 /// Everything above this is encoded in the background.
-const _smallFrame = 64 * 1024;
+const smallFrame = 64 * 1024;
 
 /// The marker for form data, which is not JSON.
 const _formDataKey = r'$formData';
 
-/// Builds the frame for [details]. [header] is merged into the first line.
-Future<Uint8List> encodeFrame(
+/// The header and the parts of a frame, for [encodePrepared].
+typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
+
+/// Collects the frame for [details], and says about how long it gets. [header]
+/// is merged into the first line.
+(PreparedFrame, int) prepareFrame(
   Map<String, dynamic> header,
   RequestDetails details,
-) async {
+) {
   final exchange = capturedExchanges[details];
   final captured = exchange?.request;
   final sent = captured?.forComputer(details) ?? details;
@@ -83,18 +86,11 @@ Future<Uint8List> encodeFrame(
     },
   };
 
-  final message = (frameHeader, parts);
-  if (total <= _smallFrame) return _encode(message);
-  try {
-    return await compute(_encode, message);
-  } catch (_) {
-    // An object that can not be copied to another isolate.
-    return _encode(message);
-  }
+  return ((frameHeader, parts), total);
 }
 
-Uint8List _encode((Map<String, dynamic>, List<dynamic>) message) {
-  final (header, parts) = message;
+Uint8List encodePrepared(PreparedFrame frame) {
+  final (header, parts) = frame;
   final lines = [for (final part in parts) utf8.encode(encodeWire(part))];
   (header['summary'] as Map)
     ..['requestSize'] = parts[2] == null ? 0 : lines[2].length
@@ -216,7 +212,7 @@ String _nameFromApp(RequestDetails details) {
 bool _hasGraphQLErrors(RequestDetails details) {
   dynamic body = details.responseBody;
   if (body is String &&
-      body.length < _smallFrame &&
+      body.length < smallFrame &&
       body.contains('"errors"')) {
     try {
       body = jsonDecode(body);
