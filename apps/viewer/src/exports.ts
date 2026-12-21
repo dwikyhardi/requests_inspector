@@ -38,22 +38,41 @@ export async function saveHar(entries: readonly Entry[], what: string, name: str
   if (!(await confirmSave(what))) return;
   onProgress(0);
   try {
-    model.saveFile(name, await makeHar({ entries: entries.map((entry) => entry.json), urls: entries.map((entry) => model.partsUrl(entry)) }, onProgress));
+    const { file, missing } = await makeHar({ entries: entries.map((entry) => entry.json), urls: entries.map((entry) => model.partsUrl(entry)) }, onProgress);
+    model.saveFile(name, file);
+    if (missing) showMessage(`${bodiesGone(missing)} The file says so in their place.`);
   } catch {
     showMessage('The HAR file could not be made.');
   }
   onProgress(null);
 }
 
+const bodiesGone = (count: number) => (count === 1 ? 'The phone no longer had 1 large body.' : `The phone no longer had ${count} large bodies.`);
+
+/** Asks, gets the large bodies the phones kept, and then saves everything as a session. `onProgress` gets how many are read, and null at the end. */
+export async function saveSession(onProgress: (done: number, count: number) => void = () => {}) {
+  if (!(await confirmSave(`all ${model.entries.length} requests, also the ones the list does not show,`))) return;
+  // The viewer keeps what it got, so the file has it.
+  const kept = model.entries.filter((entry) => entry.onPhone.length);
+  let missing = 0;
+  for (let i = 0; i < kept.length; i += atOnce) {
+    onProgress(i, kept.length);
+    await Promise.all(kept.slice(i, i + atOnce).map((entry) => model.loadParts(entry).catch(() => void missing++)));
+  }
+  model.saveSession();
+  if (missing) showMessage(`${bodiesGone(missing)} The file marks them as not available.`);
+}
+const atOnce = 50;
+
 /** In a worker, so that the page keeps answering. */
 function makeHar(job: HarJob, onProgress: (done: number) => void) {
   const worker = new Worker(trusted(workerUrl), { type: 'module' });
-  return new Promise<Blob>((resolve, reject) => {
+  return new Promise<{ file: Blob; missing: number }>((resolve, reject) => {
     worker.onerror = reject;
     worker.onmessage = ({ data }: MessageEvent<HarProgress>) => {
-      if (data instanceof Blob) resolve(data);
-      else if (data === null) reject(new Error('No file'));
-      else onProgress(data);
+      if (data === null) reject(new Error('No file'));
+      else if (typeof data === 'number') onProgress(data);
+      else resolve(data);
     };
     worker.postMessage(job);
   }).finally(() => worker.terminate());

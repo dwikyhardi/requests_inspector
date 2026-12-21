@@ -312,7 +312,8 @@ The computer gets what the inspector shows, over an encrypted connection: masked
 values if you use a `SensitiveDataMasker`, and otherwise the real ones. The phone
 sends requests only while the viewer is open in a browser on the computer. Until
 then it keeps the newest 1,000 requests, or about 64 MB of them, and sends them
-when a page opens. The computer can only pause, change, fake, redirect, slow down
+when a page opens. A body larger than 64 KB stays on the phone until somebody
+opens it on the computer. The computer can only pause, change, fake, redirect, slow down
 or repeat requests after you turn on **Control from computer**, for that computer
 only. While the computer changes requests, the app says so at the bottom of the
 screen with a button to turn all of it off, and every changed request is marked in

@@ -330,6 +330,21 @@ test('saving warns that the file may hold secrets', async () => {
   }
 });
 
+test('a session gets the large bodies from the phone first', async () => {
+  const viewer = await openViewer({ entries: someEntries().map((item) => ((item.id as number) > 28 ? { ...item, onPhone: ['responseBody'] } : item)) });
+  const { page } = viewer;
+  const asked: string[] = [];
+  page.on('request', (request) => request.url().includes('/api/requests/') && asked.push(new URL(request.url()).pathname));
+  viewer.gone.add('requests/30');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Save everything as a session…' }).click();
+  const saved = viewer.nextFile();
+  await page.getByRole('dialog', { name: 'This file may contain secrets' }).getByRole('button', { name: 'Save file' }).click();
+  assert.match((await saved).name, /\.session$/);
+  assert.deepEqual(asked.sort(), ['/api/requests/29', '/api/requests/30']);
+  await page.getByRole('status').filter({ hasText: 'The phone no longer had 1 large body. The file marks them as not available.' }).waitFor();
+});
+
 test('typing into the search with 2,000 requests updates the list at once', async () => {
   const entries = someEntries(2000);
   const viewer = await openViewer({ entries });

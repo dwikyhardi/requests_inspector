@@ -360,6 +360,91 @@ void main() {
     });
   });
 
+  group('a body that stayed on the phone', () {
+    late WebSocket phone;
+    late Stream<dynamic> messages;
+
+    setUp(() async {
+      phone = await WebSocket.connect(
+        onPhone('/live').replace(scheme: 'wss').toString(),
+        headers: {'authorization': 'Bearer ${await pair()}'},
+        customClient: client,
+      );
+      messages = phone.asBroadcastStream();
+    });
+
+    tearDown(() => phone.close());
+
+    Uint8List frame(String t, int number, String last, {bool onPhone = true}) =>
+        utf8.encode(
+          '${jsonEncode({
+            't': t,
+            'number': number,
+            'summary': {
+              if (onPhone) 'onPhone': ['responseBody'],
+            },
+          })}\n{"a":"b"}\nnull\nnull\nnull\nnull\n$last',
+        );
+
+    Future<(int, String)> open(int id) =>
+        send('GET', onPage('/api/requests/$id'));
+
+    test('is asked for once and kept', () async {
+      final asked = messages
+          .where((message) => '$message'.contains('"body"'))
+          .toList();
+      phone.add(frame('request', 1, 'null'));
+      await messages.firstWhere((message) => '$message'.contains('received'));
+      final first = open(1), second = open(1);
+      await messages.firstWhere((message) => '$message'.contains('"body"'));
+      phone.add(frame('body', 1, '"large"'));
+      final whole = (200, '{"a":"b"}\nnull\nnull\nnull\nnull\n"large"');
+      expect(await first, whole);
+      expect(await second, whole);
+      expect(await open(1), whole);
+      await phone.close();
+      expect(await asked, ['{"t":"body","number":1}']);
+      // The viewer kept it.
+      expect(await open(1), whole);
+    });
+
+    test(
+      'is gone when the phone does not have it, or does not answer',
+      () async {
+        server.bodyTimeout = const Duration(milliseconds: 100);
+        phone
+          ..add(frame('request', 1, 'null'))
+          ..add(frame('request', 2, 'null'));
+        await messages.firstWhere(
+          (message) => '$message'.contains('"number":2'),
+        );
+        final gone = (410, '{"a":"b"}\nnull\nnull\nnull\nnull\nnull');
+        final missing = open(1);
+        await messages.firstWhere((message) => '$message'.contains('"body"'));
+        phone.add('{"t":"body","number":1,"missing":true}');
+        expect(await missing, gone);
+        // No answer in time.
+        expect(await open(2), gone);
+        await phone.close();
+        expect(await open(2), gone);
+      },
+    );
+
+    test('is never asked for from an old phone', () async {
+      final asked = messages
+          .where((message) => '$message'.contains('"body"'))
+          .toList();
+      phone.add(frame('request', 1, '"all of it"', onPhone: false));
+      await messages.firstWhere((message) => '$message'.contains('received'));
+      expect(await open(1), (
+        200,
+        '{"a":"b"}\nnull\nnull\nnull\nnull\n"all of it"',
+      ));
+      await phone.close();
+      expect(await asked, isEmpty);
+    });
+  });
+
   test(
     'the certificate is new every time and matches its fingerprint',
     () async {
@@ -387,7 +472,10 @@ void main() {
 
   test('names can not change the terminal or the page', () {
     expect(ViewerServer.cleanName('\x1b[31mred\x07\u202e', 'x'), '[31mred');
-    expect(ViewerServer.cleanName('Ada\u2067 phone\u2069\u061c', 'x'), 'Ada phone');
+    expect(
+      ViewerServer.cleanName('Ada\u2067 phone\u2069\u061c', 'x'),
+      'Ada phone',
+    );
     expect(ViewerServer.cleanName('a' * 100, 'x'), hasLength(40));
     expect(ViewerServer.cleanName(' \n', 'fallback'), 'fallback');
     expect(ViewerServer.cleanName(5, 'fallback'), 'fallback');

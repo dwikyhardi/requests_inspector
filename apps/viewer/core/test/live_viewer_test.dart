@@ -800,8 +800,8 @@ void main() {
       phone.addListener(() {
         if (!phone.isConnected) drops++;
       });
-      // About 12 s: the answer to a ping comes only after it.
-      phone.capture(
+      // About 12 s when it is opened: the answer to a ping comes after it.
+      inspector.addNewRequest(
         RequestDetails(
           requestMethod: RequestMethod.GET,
           url: 'https://example.com/slow',
@@ -812,8 +812,112 @@ void main() {
         () => phone.waitingCount == 0,
         timeout: const Duration(seconds: 40),
       );
+      // It stayed on the phone until now.
+      await until(() => page.entries.isNotEmpty);
+      final parts = await page.parts(page.entries.keys.single);
+      expect((parts.last as String).length, 1200 * 1024);
       expect(drops, 0);
     }, timeout: const Timeout(Duration(minutes: 1)));
+
+    test('stay on the phone until opened, masked like the rest', () async {
+      await connect();
+      api.large = {'items': 'x' * (100 * 1024)};
+      await dio.post<dynamic>(
+        '/large',
+        data: {'password': 'body-secret', 'text': 'y' * (100 * 1024)},
+      );
+      await dio.get<dynamic>('/small');
+      await until(() => page.entries.length == 2);
+      final [large, small] = page.entries.values.toList();
+      expect(large['onPhone'], ['requestBody', 'responseBody']);
+      expect(large['responseSize'], greaterThan(100 * 1024));
+      expect(small['onPhone'], isNull);
+
+      final parts = await page.parts(large['id']);
+      expect(page.lastStatus, HttpStatus.ok);
+      expect(parts.last, api.large);
+      expect((parts[2] as Map)['text'], 'y' * (100 * 1024));
+      expect(jsonEncode(parts), isNot(contains('body-secret')));
+      expect(jsonEncode(parts), isNot(contains('real-secret-value')));
+      // Kept by the viewer: no longer needs the phone.
+      await phone.disconnect();
+      expect((await page.parts(large['id'])).last, api.large);
+    });
+
+    test('are gone when the phone disconnected first', () async {
+      await connect();
+      inspector.addNewRequest(
+        RequestDetails(
+          requestMethod: RequestMethod.GET,
+          url: 'https://example.com/large',
+          headers: {'a': 'b'},
+          responseBody: 'x' * (100 * 1024),
+        ),
+      );
+      await until(() => page.entries.length == 1);
+      await phone.disconnect();
+      final id = page.entries.keys.single;
+      final parts = await page.parts(id);
+      expect(page.lastStatus, HttpStatus.gone);
+      expect(parts.first, {'a': 'b'});
+      expect(parts.last, isNull);
+      // A saved session marks it.
+      await page.reopenSession();
+      await until(() => page.entries.length == 2);
+      final opened = page.entries.keys.last;
+      expect(page.entries[opened]!['onPhone'], ['responseBody']);
+      await page.parts(opened);
+      expect(page.lastStatus, HttpStatus.gone);
+    });
+
+    test('go in the frame to an old viewer, and in paused frames', () async {
+      final frames = <Map<String, dynamic>>[];
+      final old = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        server.memory.certificate.context,
+      );
+      addTearDown(() => old.close(force: true));
+      old.listen((request) async {
+        final viewer = await WebSocketTransformer.upgrade(request);
+        viewer
+          ..add(jsonEncode({'t': 'hello', 'run': 'old', 'watched': true}))
+          ..listen((data) {
+            if (data is String) return;
+            final (header, parts) = splitFrame(data as Uint8List);
+            frames.add({
+              ...header,
+              'last': utf8.decode(parts).split('\n').last,
+            });
+            viewer.add(
+              jsonEncode({'t': 'received', 'number': header['number']}),
+            );
+          });
+      });
+      await connect();
+      await phone.reconnect(address: '127.0.0.1:${old.port}');
+      final body = 'x' * (100 * 1024);
+      inspector.addNewRequest(
+        RequestDetails(
+          requestMethod: RequestMethod.GET,
+          url: 'https://example.com/large',
+          responseBody: body,
+        ),
+      );
+      await until(() => frames.isNotEmpty);
+      expect((frames.single['summary'] as Map)['onPhone'], isNull);
+      expect(jsonDecode(frames.single['last'] as String), body);
+
+      await phone.reconnect(address: '127.0.0.1:${network.port}');
+      await allowControl();
+      await pause({'requests': true});
+      final sent = dio.post<dynamic>('/a', data: {'text': body});
+      await until(() => page.paused.isNotEmpty);
+      final key = page.paused.single['key'];
+      expect((await page.pausedParts(key))[2], {'text': body});
+      expect(await page.command({'t': 'resume', 'key': key}), isNull);
+      await sent;
+    });
 
     test('5 MB arrives complete, more than 10 MB is cut', () async {
       await connect();
@@ -821,21 +925,21 @@ void main() {
         for (var i = 0; i < 50000; i++)
           {'id': i, 'name': 'Item $i', 'text': 'x' * 70},
       ];
-      phone.capture(
+      inspector.addNewRequest(
         RequestDetails(
           requestMethod: RequestMethod.GET,
           url: 'https://example.com/5mb',
           responseBody: items,
         ),
       );
-      phone.capture(
+      inspector.addNewRequest(
         RequestDetails(
           requestMethod: RequestMethod.GET,
           url: 'https://example.com/text',
           responseBody: 'y' * (11 * 1024 * 1024),
         ),
       );
-      phone.capture(
+      inspector.addNewRequest(
         RequestDetails(
           requestMethod: RequestMethod.GET,
           url: 'https://example.com/list',

@@ -167,6 +167,11 @@ start switched off. Such a file can hold secrets from the responses you faked.
   the page loses nothing.
 - **The phone keeps the newest 1,000 requests, or about 64 MB of them.** When it
   has to drop older ones, both sides say how many.
+- **Large bodies stay on the phone until you open them.** A body larger than 64 KB
+  is sent when you open the request, save a HAR file or save the session; the
+  viewer keeps it from then on. If the phone cleared its list, restarted or
+  disconnected before that, the viewer says the body is no longer available, and
+  files say so in its place. Paused requests always come complete.
 - **Limits.** A part of a request larger than 10 MB is cut to its first 256 KB.
   The viewer keeps the newest 20,000 requests, or 512 MB.
 

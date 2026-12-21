@@ -146,6 +146,10 @@ class LiveViewer extends ChangeNotifier {
   /// `null` from a viewer too old to say: it gets copies, but nothing pauses.
   /// `false` until the viewer said hello.
   bool? _isWatched = false;
+
+  /// Whether the viewer asks for a large body when somebody opens it, so that
+  /// it can stay on the phone until then. Older viewers do not.
+  bool _asksForBodies = false;
   final _paused = <int, _Paused<Object?>>{};
   int _lastPauseId = 0;
 
@@ -718,11 +722,15 @@ class LiveViewer extends ChangeNotifier {
         final next = _queue.elementAt(_sentInQueue);
         Uint8List frame;
         try {
-          frame = await encodeFrame({
-            't': 'request',
-            'number': next.number,
-            'againOf': ?_againOf[next.details],
-          }, next.details);
+          frame = await encodeFrame(
+            {
+              't': 'request',
+              'number': next.number,
+              'againOf': ?_againOf[next.details],
+            },
+            next.details,
+            onPhone: _asksForBodies,
+          );
         } catch (error) {
           // A remote problem may never hurt the app: show it as the body.
           frame = await encodeFrame(
@@ -756,6 +764,22 @@ class LiveViewer extends ChangeNotifier {
     }
   }
 
+  /// Sends all of a request that was sent without its large parts.
+  Future<void> _onBody(int number) async {
+    final socket = _socket;
+    final details = _known[number]?.target;
+    if (details == null) {
+      return _send({'t': 'body', 'number': number, 'missing': true});
+    }
+    Uint8List frame;
+    try {
+      frame = await encodeFrame({'t': 'body', 'number': number}, details);
+    } catch (_) {
+      return _send({'t': 'body', 'number': number, 'missing': true});
+    }
+    if (identical(socket, _socket)) socket?.add(frame);
+  }
+
   void _onReceived(int number) {
     while (_queue.isNotEmpty &&
         _sentInQueue > 0 &&
@@ -787,9 +811,12 @@ class LiveViewer extends ChangeNotifier {
             notifyListeners();
           }
           _viewerRun = message['run'];
+          _asksForBodies = message['bodies'] == true;
           _onWatched(message);
         case 'watched':
           _onWatched(message);
+        case 'body':
+          unawaited(_onBody(message['number'] as int));
         case 'closing':
           _endControl(
             'the viewer was closed',

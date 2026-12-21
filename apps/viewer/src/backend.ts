@@ -5,7 +5,7 @@ export interface Backend {
   send(message: string): void;
   /** The address of `/api/[path]`. */
   url(path: string): string;
-  /** The body of `/api/[path]`. Throws when it does not exist. */
+  /** The body of `/api/[path]`. Throws when it does not exist, and a `PartsGone` when the phone no longer has some of them. */
   get(path: string): Promise<string>;
   /** Saves everything the viewer holds as a file. */
   saveSession(): void;
@@ -17,6 +17,16 @@ export interface Backend {
   /** Which domains the person pinned or hid, kept by the browser. */
   loadSettings(): string | null;
   saveSettings(settings: string): void;
+}
+
+/** The phone kept large parts of a request, and no longer has them: it cleared its list, restarted or disconnected. */
+export class PartsGone extends Error {
+  /** What the viewer has: `null` for each part that is gone. */
+  readonly parts: string;
+  constructor(parts: string) {
+    super('The phone no longer has this body.');
+    this.parts = parts;
+  }
 }
 
 const settingsKey = 'requests_inspector_viewer';
@@ -45,6 +55,7 @@ export class WebBackend implements Backend {
 
   async get(path: string) {
     const response = await fetch(this.url(path));
+    if (response.status === 410) throw new PartsGone(await response.text());
     if (!response.ok) throw new Error(`Status ${response.status}`);
     return response.text();
   }

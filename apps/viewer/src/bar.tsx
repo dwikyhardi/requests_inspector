@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { confirmSave } from './ask.tsx';
 import { Button, MenuButton, MenuCheck, MenuItem, MenuLine, MenuTitle, showMessage, TextField } from './controls.tsx';
-import { saveHar } from './exports.ts';
+import { saveHar, saveSession } from './exports.ts';
 import { choicesIn, editableMethods, toggled, type Filter } from './model.ts';
 import { showPairing } from './pairing.tsx';
 import { showRules } from './rules-dialog.tsx';
@@ -25,6 +24,7 @@ export function Bar({ isNarrow, isTimeline, onTimeline, search, searchBox, onSea
     const what = count === 1 ? 'this request' : `all ${count} requests in the list`;
     void saveHar(entries, what, 'requests.har', (done) => setProgress(done === null ? null : `Saving ${done} of ${count}`));
   };
+  const saveAll = () => void saveSession((done, count) => setProgress(`Getting large bodies from the phone: ${done} of ${count}`)).finally(() => setProgress(null));
 
   const searchField = (
     <TextField
@@ -43,7 +43,7 @@ export function Bar({ isNarrow, isTimeline, onTimeline, search, searchBox, onSea
   );
   const more = (
     <MenuButton tip="More">
-      <MoreItems isNarrow={isNarrow} isSaving={progress !== null} onSaveList={saveList} />
+      <MoreItems isNarrow={isNarrow} isSaving={progress !== null} onSaveList={saveList} onSaveAll={saveAll} />
     </MenuButton>
   );
   const filter = <FilterMenu />;
@@ -124,7 +124,7 @@ function FilterChoices() {
 }
 
 /** Only drawn while the menu is open. */
-function MoreItems({ isNarrow, isSaving, onSaveList }: { isNarrow: boolean; isSaving: boolean; onSaveList: () => void }) {
+function MoreItems({ isNarrow, isSaving, onSaveList, onSaveAll }: { isNarrow: boolean; isSaving: boolean; onSaveList: () => void; onSaveAll: () => void }) {
   const sources = useModel((model) => model.sources);
   const isEmpty = useModel((model) => model.entries.length === 0);
   const hasShown = useModel((model) => model.shown.length > 0);
@@ -143,16 +143,12 @@ function MoreItems({ isNarrow, isSaving, onSaveList }: { isNarrow: boolean; isSa
       ))}
       <MenuLine />
       {item('Save the list as HAR…', onSaveList, hasShown && !isSaving)}
-      {item('Save everything as a session…', saveSession, !isEmpty)}
+      {item('Save everything as a session…', onSaveAll, !isEmpty && !isSaving)}
       {item('Open a session…', openSession)}
       <MenuLine />
       {item('Keyboard shortcuts', showShortcuts)}
     </>
   );
-}
-
-async function saveSession() {
-  if (await confirmSave(`all ${model.entries.length} requests, also the ones the list does not show,`)) model.saveSession();
 }
 
 async function openSession() {

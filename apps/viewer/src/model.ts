@@ -21,6 +21,8 @@ export interface EntryJson {
   hasErrors: boolean;
   labels: string[];
   cut: string[];
+  /** Large parts the phone kept until somebody opens them. */
+  onPhone?: string[];
   againOf?: number | null;
   // Only of a request that waits.
   key?: string;
@@ -58,6 +60,8 @@ export class Entry {
   get labels() { return this.json.labels; }
   /** The parts that were too large to send completely. */
   get cut() { return this.json.cut; }
+  /** The large parts the phone kept when it sent this request. */
+  get onPhone() { return this.json.onPhone ?? []; }
   /** The request this one repeats. */
   get againOf() { return this.json.againOf ?? null; }
 

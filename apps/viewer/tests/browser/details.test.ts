@@ -195,6 +195,24 @@ test('says when a request is no longer there', async () => {
   assert.ok(await page.getByRole('button', { name: 'Send again', exact: true }).isDisabled());
 });
 
+test('a body the phone no longer has is marked, here and in a HAR file', async () => {
+  const viewer = await openViewer({ entries: someEntries().map((item) => (item.id === 30 ? { ...item, onPhone: ['responseBody'] } : item)) });
+  const { page } = viewer;
+  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), 'null']);
+  viewer.gone.add('requests/30');
+  await choose(viewer);
+  await text(page, 'The body is no longer available on the phone: it cleared its list, restarted or disconnected before the body was opened here.').waitFor();
+  // What the viewer kept is still shown.
+  assert.ok(await tab(page, 'Request').isVisible());
+
+  await page.getByRole('button', { name: 'Copy or save more' }).click();
+  await page.getByRole('menuitem', { name: 'Save as HAR…' }).click();
+  const file = viewer.nextFile();
+  await page.getByRole('dialog', { name: 'This file may contain secrets' }).getByRole('button', { name: 'Save file' }).click();
+  assert.match((await file).text, /not available: the phone no longer had this body/);
+  await page.getByRole('status').filter({ hasText: 'The phone no longer had 1 large body.' }).waitFor();
+});
+
 test('saving a request warns that the file may hold secrets', async () => {
   const viewer = await openViewer();
   const { page } = viewer;

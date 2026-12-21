@@ -104,6 +104,10 @@ class ViewerServer {
   Timer? _newEntriesTimer;
   int _lastSource = 0;
 
+  /// How long the page waits for a body that stayed on the phone.
+  Duration bodyTimeout = const Duration(seconds: 20);
+  final _fetching = <int, Future<void>>{};
+
   /// Called when a phone connects or leaves, or a new code is made.
   void Function(String message)? onEvent;
 
@@ -301,7 +305,13 @@ class ViewerServer {
         ..lastNumber = confirmed;
     }
     // Without a page nobody can answer, so the phone must not pause.
-    phone.send({'t': 'hello', 'run': _run, 'watched': _pages.isNotEmpty});
+    // `bodies`: a large body may stay on the phone until somebody opens it.
+    phone.send({
+      't': 'hello',
+      'run': _run,
+      'watched': _pages.isNotEmpty,
+      'bodies': true,
+    });
     // The phone continued them when the previous connection ended.
     _dropPaused(phone);
     final connected = phone;
@@ -315,6 +325,7 @@ class ViewerServer {
         connected.socket = null;
         _dropPaused(connected);
         _failCommands(connected);
+        connected.endBodies();
         _broadcast(_sourcesMessage());
         _broadcast(_pairingMessage());
       },
@@ -334,6 +345,8 @@ class ViewerServer {
             _onRequest(phone, header, summary, parts);
           case 'paused':
             _onPaused(phone, header, summary, parts);
+          case 'body':
+            phone.bodies.remove(header['number'])?.complete(parts);
         }
         return;
       }
@@ -349,6 +362,8 @@ class ViewerServer {
           if (phone.paused.remove(message['id']) != null) {
             _broadcast(_pausedMessage());
           }
+        case 'body':
+          phone.bodies.remove(message['number'])?.complete(null);
         case 'result':
           final command = _commands.remove(message['command']);
           command?.answer(message['error'] as String?, message['data']);
@@ -414,7 +429,10 @@ class ViewerServer {
     _newEntriesTimer ??= Timer(const Duration(milliseconds: 100), () {
       _newEntriesTimer = null;
       if (_removedIds.isNotEmpty) {
-        _broadcast({'t': 'removed', 'ids': [..._removedIds]});
+        _broadcast({
+          't': 'removed',
+          'ids': [..._removedIds],
+        });
         _removedIds.clear();
       }
       _newEntries.removeWhere((entry) => _store[entry.id] == null);
@@ -467,6 +485,7 @@ class ViewerServer {
     unawaited(socket?.close());
     _dropPaused(phone);
     _failCommands(phone);
+    phone.endBodies();
     _phones.remove(phone.id);
     // What it sent stays in the list until somebody clears it.
     _sessions[phone.id] = phone.name;
@@ -514,9 +533,15 @@ class ViewerServer {
         case ('POST', '/api/session'):
           await _openSession(request);
         case ('GET', _) when path.startsWith('/api/requests/'):
+          final entry = _store[int.tryParse(p.url.basename(path))];
+          if (entry != null) await _fetchBody(entry);
           await _sendParts(
             request,
-            _store[int.tryParse(p.url.basename(path))]?.parts,
+            entry?.parts,
+            // What the phone sent, without the parts it no longer has.
+            status: entry?.summary['onPhone'] == null
+                ? HttpStatus.ok
+                : HttpStatus.gone,
           );
         case ('GET', _) when path.startsWith('/api/paused/'):
           await _sendParts(
@@ -561,12 +586,48 @@ class ViewerServer {
     await request.response.close();
   }
 
-  Future<void> _sendParts(HttpRequest request, Uint8List? parts) async {
+  Future<void> _sendParts(
+    HttpRequest request,
+    Uint8List? parts, {
+    int status = HttpStatus.ok,
+  }) async {
     if (parts == null) return _reply(request, HttpStatus.notFound);
     _secure(request.response);
+    request.response.statusCode = status;
     request.response.headers.set('content-type', 'text/plain; charset=utf-8');
     request.response.add(parts);
     await request.response.close();
+  }
+
+  /// Asks the phone for the parts of [entry] it kept, once at a time.
+  Future<void> _fetchBody(Entry entry) async {
+    if (entry.summary['onPhone'] == null) return;
+    await (_fetching[entry.id] ??= _askPhone(entry).whenComplete(() {
+      // Not `=>`: whenComplete would wait for the future it removes.
+      _fetching.remove(entry.id);
+    }));
+  }
+
+  Future<void> _askPhone(Entry entry) async {
+    final phone = _phones[entry.source];
+    final number = entry.number;
+    // After a restart the same number is another request.
+    if (phone == null ||
+        phone.socket == null ||
+        number == null ||
+        phone.appRun != entry.appRun) {
+      return;
+    }
+    final answer = phone.bodies[number] ??= Completer();
+    phone.send({'t': 'body', 'number': number});
+    final parts = await answer.future.timeout(
+      bodyTimeout,
+      onTimeout: () => null,
+    );
+    if (identical(phone.bodies[number], answer)) phone.bodies.remove(number);
+    if (parts == null || _store[entry.id] == null) return;
+    _store.replaceParts(entry, parts);
+    entry.summary.remove('onPhone');
   }
 
   Future<void> _saveSession(HttpRequest request) async {
@@ -964,7 +1025,9 @@ class ViewerServer {
     if (name is! String) return fallback;
     final clean = name
         .replaceAll(
-          RegExp(r'[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069]'),
+          RegExp(
+            r'[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2066-\u2069]',
+          ),
           '',
         )
         .trim();
@@ -995,6 +1058,16 @@ class _Phone {
 
   /// The ids of the rules the phone carries out, as it said last.
   List activeRules = const [];
+
+  /// Bodies asked for, by the number of their request. `null`: not on the phone.
+  final bodies = <int, Completer<Uint8List?>>{};
+
+  void endBodies() {
+    for (final answer in bodies.values) {
+      answer.complete(null);
+    }
+    bodies.clear();
+  }
 
   void send(Map<String, dynamic> message) => socket?.add(jsonEncode(message));
 

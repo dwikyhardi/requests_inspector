@@ -237,11 +237,16 @@ class TestPage {
     final request = await client.getUrl(
       _server.pageUrl.replace(path: '/api/$path'),
     );
-    final text = await utf8.decodeStream(await request.close());
+    final response = await request.close();
+    lastStatus = response.statusCode;
+    final text = await utf8.decodeStream(response);
     client.close();
     raw.writeln(text);
     return text;
   }
+
+  /// Of the last [parts] or [pausedParts].
+  int? lastStatus;
 
   Future<List<dynamic>> parts(Object? id) async =>
       (await _get('requests/$id')).split('\n').map(jsonDecode).toList();

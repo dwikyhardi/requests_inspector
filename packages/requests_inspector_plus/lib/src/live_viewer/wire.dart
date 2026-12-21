@@ -28,7 +28,8 @@ const maxPartLength = 10 * 1024 * 1024;
 /// What is left of a body that was cut.
 const cutPartLength = 256 * 1024;
 
-/// Everything above this is encoded in the background.
+/// Everything above this is encoded in the background. With [prepareFrame]'s
+/// `onPhone`, a larger part stays on the phone until the computer asks for it.
 const smallFrame = 64 * 1024;
 
 /// The marker for form data, which is not JSON.
@@ -39,10 +40,14 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
 
 /// Collects the frame for [details], and says about how long it gets. [header]
 /// is merged into the first line.
+///
+/// With [onPhone], each part larger than [smallFrame] is left out: its line is
+/// `null`, and the summary names it in `onPhone`, with its rough size.
 (PreparedFrame, int) prepareFrame(
   Map<String, dynamic> header,
-  RequestDetails details,
-) {
+  RequestDetails details, {
+  bool onPhone = false,
+}) {
   final exchange = capturedExchanges[details];
   final captured = exchange?.request;
   final sent = captured?.forComputer(details) ?? details;
@@ -56,13 +61,19 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
   ].map((part) => _jsonReady(part, captured)).toList();
 
   final cut = <String>[];
+  final left = <String>[];
+  final sizes = <int, int>{};
   var total = 0;
   for (var i = 0; i < parts.length; i++) {
     final length = roughLength(parts[i], maxPartLength);
-    if (length > maxPartLength) {
-      parts[i] = _firstPart(parts[i]);
-      cut.add(wireParts[i]);
+    if (length > maxPartLength) cut.add(wireParts[i]);
+    if (onPhone && length > smallFrame) {
+      parts[i] = null;
+      left.add(wireParts[i]);
+      sizes[i] = length > maxPartLength ? cutPartLength : length;
+      continue;
     }
+    if (length > maxPartLength) parts[i] = _firstPart(parts[i]);
     total += length;
   }
 
@@ -83,6 +94,9 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
       'viewOnly': _whyViewOnly(details, captured),
       'labels': ?exchange?.labels,
       'hasErrors': _hasGraphQLErrors(details),
+      if (left.isNotEmpty) 'onPhone': left,
+      'requestSize': ?sizes[2],
+      'responseSize': ?sizes[5],
     },
   };
 
@@ -92,9 +106,10 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
 Uint8List encodePrepared(PreparedFrame frame) {
   final (header, parts) = frame;
   final lines = [for (final part in parts) utf8.encode(encodeWire(part))];
+  // A part left on the phone has its rough size already.
   (header['summary'] as Map)
-    ..['requestSize'] = parts[2] == null ? 0 : lines[2].length
-    ..['responseSize'] = parts[5] == null ? 0 : lines[5].length;
+    ..putIfAbsent('requestSize', () => parts[2] == null ? 0 : lines[2].length)
+    ..putIfAbsent('responseSize', () => parts[5] == null ? 0 : lines[5].length);
   final bytes = BytesBuilder(copy: false)..add(utf8.encode(jsonEncode(header)));
   for (final line in lines) {
     bytes
@@ -211,9 +226,7 @@ String _nameFromApp(RequestDetails details) {
 /// A GraphQL server answers with status 200, also when it could not do it.
 bool _hasGraphQLErrors(RequestDetails details) {
   dynamic body = details.responseBody;
-  if (body is String &&
-      body.length < smallFrame &&
-      body.contains('"errors"')) {
+  if (body is String && body.length < smallFrame && body.contains('"errors"')) {
     try {
       body = jsonDecode(body);
     } on FormatException {

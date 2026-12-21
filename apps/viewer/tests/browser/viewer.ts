@@ -54,6 +54,8 @@ export interface Viewer {
   sent: Json[];
   /** The parts for `requests/<id>` or `paused/<key>`: six JSON texts, or null for "no longer there". */
   parts: Map<string, string[] | null>;
+  /** Paths whose large parts the phone no longer has: they answer 410 with what the viewer kept. */
+  gone: Set<string>;
   /** Answers a command of the page. The default answer is that it worked. */
   answer: (message: Json) => Json;
   /** Sends `message` to the page as the command would, and waits until it is drawn. */
@@ -91,7 +93,7 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(error.message));
   // The parts of a request that is no longer there answer 404, which the browser reports too.
-  const isGone = (message: ConsoleMessage) => message.text().includes('status of 404') && /\/api\/(requests|paused)\//.test(message.location().url);
+  const isGone = (message: ConsoleMessage) => /status of 4(04|10)/.test(message.text()) && /\/api\/(requests|paused)\//.test(message.location().url);
   // The page may load nothing from anywhere else.
   page.on('request', (request) => {
     const url = new URL(request.url());
@@ -103,7 +105,7 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
   });
 
   const viewer: Viewer = {
-    page, sent: [], parts: new Map(),
+    page, sent: [], parts: new Map(), gone: new Set(),
     answer: () => ({ error: null }),
     async receive(message) {
       socket?.send(JSON.stringify(message));
@@ -137,7 +139,7 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
   await page.route(/\/api\/(requests|paused)\//, (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/', '');
     const parts = viewer.parts.has(path) ? viewer.parts.get(path) : defaultParts;
-    return parts === null ? route.fulfill({ status: 404 }) : route.fulfill({ body: parts!.join('\n') });
+    return parts === null ? route.fulfill({ status: 404 }) : route.fulfill({ status: viewer.gone.has(path) ? 410 : 200, body: parts!.join('\n') });
   });
   if (settings !== undefined) await page.addInitScript((value) => localStorage.setItem('requests_inspector_viewer', value), settings);
   // The script runs before the page has its <html> element.

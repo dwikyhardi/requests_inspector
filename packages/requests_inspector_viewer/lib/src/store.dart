@@ -29,8 +29,12 @@ class Entry {
 
   /// The id of the phone or opened session it belongs to.
   final String source;
+
+  /// Has `onPhone` while the large parts it names are still on the phone.
   final Map<String, dynamic> summary;
-  final Uint8List parts;
+
+  /// A part left on the phone is `null` here.
+  Uint8List parts;
 
   /// How the phone knows this request. `null` in an opened session.
   final int? number;
@@ -95,6 +99,12 @@ Map<String, dynamic> cleanSummary(Map<String, dynamic> summary) => {
       for (final part in cut)
         if (wireParts.contains(part)) part,
   ],
+  if (summary['onPhone'] case final List onPhone
+      when onPhone.any(wireParts.contains))
+    'onPhone': [
+      for (final part in onPhone)
+        if (wireParts.contains(part)) part,
+    ],
 };
 
 /// Everything captured, in memory only.
@@ -127,6 +137,14 @@ class Store {
       removed.add(oldest);
     }
     return removed;
+  }
+
+  /// Puts in all parts of [entry], once the phone sent them.
+  // shortcut: the next add makes room, when the body pushed the total over.
+  void replaceParts(Entry entry, Uint8List parts) {
+    if (_entries[entry.id] != entry) return;
+    _bytes += parts.length - entry.parts.length;
+    entry.parts = parts;
   }
 
   void removeWhere(bool Function(Entry entry) test) {
