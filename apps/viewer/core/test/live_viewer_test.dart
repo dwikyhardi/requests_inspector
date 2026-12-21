@@ -527,6 +527,23 @@ void main() {
   });
 
   group('large bodies', () {
+    test('are encoded after the app got its response', () async {
+      await connect();
+      final body = _Encoded();
+      final app = Dio(BaseOptions(baseUrl: api.url))
+        ..interceptors.addAll([
+          InterceptorsWrapper(
+            onResponse: (response, handler) =>
+                handler.next(response..data = body),
+          ),
+          RequestsInspectorInterceptor(),
+        ]);
+      await app.get<dynamic>('/a');
+      expect(body.isEncoded, isFalse);
+      await until(() => page.entries.isNotEmpty);
+      expect(body.isEncoded, isTrue);
+    });
+
     test('5 MB arrives complete, more than 10 MB is cut', () async {
       await connect();
       final items = [
@@ -2074,4 +2091,14 @@ class _Broken {
 
   @override
   String toString() => throw StateError('no');
+}
+
+/// Says whether a frame was made of it.
+class _Encoded {
+  bool isEncoded = false;
+
+  Object toJson() {
+    isEncoded = true;
+    return 'encoded';
+  }
 }

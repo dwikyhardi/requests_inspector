@@ -618,7 +618,10 @@ class LiveViewer extends ChangeNotifier {
       _droppedCount++;
     }
     notifyListeners();
-    unawaited(_pump());
+    // Later, so that the app gets its response before the frame is built.
+    // shortcut: Dio starts each further interceptor in a new event, so one added
+    // after the inspector still waits for this; encode in an isolate if needed.
+    Timer.run(_pump);
   }
 
   void _removeFirstQueued() {
