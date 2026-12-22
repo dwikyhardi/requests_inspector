@@ -3,7 +3,8 @@ class RuleMatch {
   RuleMatch(Map<String, dynamic> json)
     : method = _text(json['method'])?.toUpperCase(),
       address = _text(json['address'])?.toLowerCase(),
-      operation = _text(json['operation']);
+      operation = _text(json['operation']),
+      unnamedGraphQL = json['unnamedGraphQL'] == true;
 
   final String? method;
 
@@ -14,10 +15,15 @@ class RuleMatch {
   /// The name of a GraphQL operation.
   final String? operation;
 
-  bool get isForAll => method == null && address == null && operation == null;
+  /// Only GraphQL requests whose operation has no name.
+  final bool unnamedGraphQL;
+
+  bool get isForAll =>
+      method == null && address == null && operation == null && !unnamedGraphQL;
 
   /// [query] is the masked one, so that a pattern can not be used to find out a
-  /// hidden value.
+  /// hidden value. [operation] is empty for a GraphQL operation without a name,
+  /// and `null` without GraphQL.
   bool matches({
     required String method,
     required String url,
@@ -28,6 +34,7 @@ class RuleMatch {
       return false;
     }
     if (this.operation != null && this.operation != operation) return false;
+    if (unnamedGraphQL && operation != '') return false;
     final pattern = address;
     if (pattern == null) return true;
     return _matchesPattern(
@@ -39,7 +46,12 @@ class RuleMatch {
   @override
   String toString() => isForAll
       ? 'all requests'
-      : [?method, ?address, if (operation != null) '"$operation"'].join(' ');
+      : [
+          ?method,
+          ?address,
+          if (operation != null) '"$operation"',
+          if (unnamedGraphQL) '(GraphQL without a name)',
+        ].join(' ');
 
   static String? _text(Object? value) =>
       value is String && value.trim().isNotEmpty ? value.trim() : null;

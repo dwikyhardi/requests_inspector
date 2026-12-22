@@ -49,10 +49,15 @@ sealed class Rule {
     method: request.method,
     url: request.url,
     query: match.address?.contains('?') ?? false ? request.maskedQuery : '',
-    operation: match.operation == null
+    operation: match.operation == null && !match.unnamedGraphQL
         ? null
-        : GraphQLHelper.parse(request.body)?.operationName,
+        : _operationOf(request),
   );
+
+  static String? _operationOf(CapturedRequest request) {
+    final graphql = GraphQLHelper.parse(request.body);
+    return graphql == null ? null : graphql.operationName ?? '';
+  }
 }
 
 /// A rule that takes the place of the real server.

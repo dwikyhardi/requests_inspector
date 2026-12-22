@@ -64,6 +64,7 @@ class _Matcher {
   String? get method => _match.method;
   String? get address => _match.address;
   String? get operation => _match.operation;
+  bool get unnamedGraphQL => _match.unnamedGraphQL;
   bool get isForAll => _match.isForAll;
 
   bool matches(String method, String url, String query, String? operation) =>

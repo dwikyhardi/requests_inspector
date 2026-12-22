@@ -37,7 +37,7 @@ test('a fake response without a request, or with a response that can not be used
   for (const status of [0, null]) assert.equal(Rule.from('fake', entry({ status }), parts('null', 'null')).json.status, 200);
 
   const { json } = Rule.from('fake', entry({ operation: '' }), parts('null', 'null'));
-  assert.deepEqual(json.match, { method: 'GET', address: 'https://one.example/items/30' });
+  assert.deepEqual(json.match, { method: 'GET', address: 'https://one.example/items/30', unnamedGraphQL: true });
   assert.deepEqual(json.headers, {});
   assert.equal(json.body, '');
 
@@ -66,6 +66,16 @@ test('a rule is for the requests its match fits', () => {
   assert.ok(!graphql.matches(entry({ operation: 'GetCart' })));
   assert.ok(!graphql.matches(entry()));
 
+  // Made from a GraphQL request without a name.
+  const unnamed = Rule.from('fake', entry({ operation: '' }));
+  assert.ok(unnamed.matches(entry({ operation: '' })));
+  assert.ok(!unnamed.matches(entry({ operation: 'GetCards' })));
+  assert.ok(!unnamed.matches(entry()));
+  assert.ok(!unnamed.matches(entry({ operation: '', method: 'POST' })));
+  assert.ok(readRules(writeRules([unnamed]))[0]!.hasSameMatch(unnamed));
+  // Without the condition a rule is for all of them, as before.
+  for (const operation of ['', 'GetCards', null]) assert.ok(rule('fake', { method: 'GET' }).matches(entry({ operation })));
+
   // The query only counts when the pattern has a "?".
   const page = rule('fake', { address: 'https://one.example/items/*?*page=2*' });
   assert.ok(page.matches(entry({ query: 'page=2&q=a' })));
@@ -84,6 +94,7 @@ test('two rules have the same match after the match is cleaned', () => {
   assert.ok(fake.hasSameMatch(rule('fake', { method: 'get', address: ' https://ONE.example/items/30 ' })));
   assert.ok(!fake.hasSameMatch(Rule.from('fake', entry({ url: 'https://one.example/items/31' }))));
   assert.ok(!fake.hasSameMatch(Rule.from('fake', entry({ operation: 'GetUser' }))));
+  assert.ok(!fake.hasSameMatch(Rule.from('fake', entry({ operation: '' }))));
   assert.ok(Rule.from('slow').hasSameMatch(rule('slow', { method: '', address: ' ' })));
 });
 
@@ -93,6 +104,7 @@ test('a summary says what is changed for which requests, without the server', ()
   assert.equal(rule('redirect', { method: 'GET', address: 'https://one.example/items/30' }, { to: 'http://10.0.0.2:8080' }).summary, 'Redirecting GET /items/30 to http://10.0.0.2:8080');
   assert.equal(Rule.from('fake', entry({ method: 'POST', url: 'http://one.example/graphql', operation: 'GetUser' })).summary, 'Faking POST /graphql “GetUser”');
   assert.equal(rule('slow', { operation: 'GetUser' }).summary, 'Slowing down “GetUser”');
+  assert.equal(rule('slow', { address: 'https://one.example/graphql', unnamedGraphQL: true }).summary, 'Slowing down /graphql (GraphQL without a name)');
   // Without a path, or with a pattern for the server, the server stays.
   assert.equal(rule('fake', { address: 'https://one.example' }).target, 'https://one.example');
   assert.equal(rule('fake', { address: 'https://*.example/items' }).target, 'https://*.example/items');

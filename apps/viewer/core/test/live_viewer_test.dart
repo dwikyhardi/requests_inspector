@@ -1792,6 +1792,48 @@ void main() {
       expect(page.entries.values.last['labels'], ['Faked']);
     });
 
+    test('works for GraphQL requests without an operation name', () async {
+      await start();
+      expect(page.source('Phone')['unnamedGraphQL'], isTrue);
+      await setRules([
+        fake(
+          'a',
+          more: {
+            'match': {'method': 'POST', 'unnamedGraphQL': true},
+            'body': '{"data":{"faked":true}}',
+          },
+        ),
+      ]);
+      Future<bool> isFaked(Object body) async {
+        final response = await dio.post('/graphql', data: body);
+        return '${response.data}'.contains('faked');
+      }
+
+      expect(await isFaked({'query': '{ user { name } }'}), isTrue);
+      expect(
+        await isFaked({'operationName': '', 'query': 'query { user }'}),
+        isTrue,
+      );
+      expect(
+        await isFaked({
+          'operationName': 'GetCards',
+          'query': 'query GetCards { cards }',
+        }),
+        isFalse,
+      );
+      expect(await isFaked({'query': 'query GetCards { cards }'}), isFalse);
+      expect(await isFaked({'name': 'Ada'}), isFalse);
+
+      final link = linkTo('${api.url}/graphql');
+      final unnamed = gql.Request(
+        operation: gql.Operation(document: gql.gql('{ user { name } }')),
+      );
+      expect((await link.request(unnamed).first).data, {'faked': true});
+      expect((await link.request(graphql).first).data, {
+        'user': {'name': 'Ada'},
+      });
+    });
+
     test('also counts for requests that are sent again', () async {
       await start();
       await dio.get('/users');

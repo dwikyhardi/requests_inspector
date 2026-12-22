@@ -103,6 +103,8 @@ export interface RuleFields {
   method: string;
   address: string;
   operation: string;
+  /** Only counts without an `operation`. */
+  unnamedGraphQL: boolean;
   // Fake
   status: string;
   delay: string;
@@ -134,6 +136,7 @@ export function fieldsOf(rule: Rule): RuleFields {
     method: rule.match.method ?? '',
     address: textOf(json.match.address),
     operation: textOf(json.match.operation),
+    unnamedGraphQL: rule.match.unnamedGraphQL,
     status: textOf(json.status),
     delay: secondsOf(json.delay),
     headers: JSON.stringify(json.headers ?? {}, null, 2),
@@ -148,10 +151,12 @@ export function fieldsOf(rule: Rule): RuleFields {
   };
 }
 
+type MatchFields = Pick<RuleFields, 'method' | 'address' | 'operation' | 'unnamedGraphQL'>;
+
 /** The match of the fields, which the matcher cleans. */
-export const matchOf = ({ method, address, operation }: Pick<RuleFields, 'method' | 'address' | 'operation'>): RuleJson['match'] => {
+export const matchOf = ({ method, address, operation, unnamedGraphQL }: MatchFields): RuleJson['match'] => {
   const text = (field: string) => field.trim() || undefined;
-  return { ...(method && { method }), ...(text(address) && { address: text(address) }), ...(text(operation) && { operation: text(operation) }) };
+  return { ...(method && { method }), ...(text(address) && { address: text(address) }), ...(text(operation) ? { operation: text(operation) } : unnamedGraphQL && { unnamedGraphQL }) };
 };
 
 /** `rule` as the fields hold it now. Throws an error that says which field can not be used. */
@@ -201,8 +206,8 @@ function headersOf(text: string): Record<string, unknown> {
 }
 
 /** How many of the requests of `source` so far a rule with these fields is for. */
-export function matchCountOf(type: RuleType, fields: Pick<RuleFields, 'method' | 'address' | 'operation'>, entries: readonly Entry[], source: string) {
-  const rule = new Rule({ id: '', type, match: { method: fields.method, address: fields.address, operation: fields.operation } });
+export function matchCountOf(type: RuleType, fields: MatchFields, entries: readonly Entry[], source: string) {
+  const rule = new Rule({ id: '', type, match: matchOf(fields) });
   let count = 0, all = 0;
   for (const entry of entries) {
     if (entry.source !== source) continue;

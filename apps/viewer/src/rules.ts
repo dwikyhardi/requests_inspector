@@ -13,7 +13,7 @@ export type RuleType = keyof typeof ruleTypes;
 export interface RuleJson {
   id: string;
   type: RuleType;
-  match: { method?: string | null; address?: string | null; operation?: string | null };
+  match: { method?: string | null; address?: string | null; operation?: string | null; /** Only GraphQL requests whose operation has no name. */ unnamedGraphQL?: boolean };
   // fake
   status?: number;
   headers?: Record<string, unknown>;
@@ -47,7 +47,7 @@ export class Rule {
     return new Rule({
       id: newId(),
       type,
-      match: entry ? { method: entry.method, address: entry.url, ...(entry.operation && { operation: entry.operation }) } : {},
+      match: entry ? { method: entry.method, address: entry.url, ...(entry.operation === '' ? { unnamedGraphQL: true } : entry.operation && { operation: entry.operation }) } : {},
       ...(type === 'fake'
         ? {
             status: entry?.status || 200,
@@ -65,14 +65,15 @@ export class Rule {
   matches(entry: Entry) { return this.match.matches(entry.method, entry.url, entry.query, entry.operation); }
 
   hasSameMatch(other: Rule) {
-    return this.match.method === other.match.method && this.match.address === other.match.address && this.match.operation === other.match.operation;
+    return this.match.method === other.match.method && this.match.address === other.match.address && this.match.operation === other.match.operation
+      && this.match.unnamedGraphQL === other.match.unnamedGraphQL;
   }
 
   /** "GET /orders", without the server to keep it short. */
   get target() {
     if (this.match.isForAll) return 'all requests';
-    const { method, address, operation } = this.match;
-    return [method, address?.replace(/^https?:\/\/[^/*]+(?=\/)/, ''), operation && `“${operation}”`].filter(Boolean).join(' ');
+    const { method, address, operation, unnamedGraphQL } = this.match;
+    return [method, address?.replace(/^https?:\/\/[^/*]+(?=\/)/, ''), operation && `“${operation}”`, unnamedGraphQL && '(GraphQL without a name)'].filter(Boolean).join(' ');
   }
 
   /** "Faking GET /orders". */

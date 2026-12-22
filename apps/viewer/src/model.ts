@@ -111,6 +111,8 @@ export interface Source {
   readonly rules: readonly Rule[];
   /** The ids of the rules that are on, as the phone said last. */
   readonly activeIds: ReadonlySet<string>;
+  /** Whether it knows rules for GraphQL requests without a name. An older version ignores that condition. */
+  readonly unnamedGraphQL: boolean;
   /** How much the clock of this computer is ahead of the phone, when that is enough to matter. */
   readonly clockOffset: number;
   /** How many requests went to each domain. */
@@ -467,7 +469,7 @@ export class ViewerModel {
   #updateSources(items: SourceJson[]) {
     this.sources = items.map(({ activeRules, ...item }) => ({
       ...(this.sourceWithId(item.id) ?? { rules: [], hosts: new Map(), count: 0, clockOffset: 0 }),
-      platform: '', isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0,
+      platform: '', isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0, unnamedGraphQL: false,
       ...item,
       activeIds: new Set(activeRules),
     }));

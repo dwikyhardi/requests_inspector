@@ -186,7 +186,11 @@ function RuleEditor({ source: first, rule, turnsOn, example, onClose }: EditorPr
           />
         </div>
         <TextField label="Name of the GraphQL operation (optional)" value={fields.operation} onText={(operation) => change({ operation })} />
-        <MatchCount type={rule.type} method={fields.method} address={fields.address} operation={fields.operation} source={first.id} />
+        {!fields.operation.trim() && <Check checked={fields.unnamedGraphQL} onCheck={(unnamedGraphQL) => change({ unnamedGraphQL })}>Only GraphQL requests without an operation name</Check>}
+        {!fields.operation.trim() && fields.unnamedGraphQL && !source.unnamedGraphQL && (
+          <p className="warning">The app on this phone has an older requests_inspector_plus, so there this fits all requests to the address.</p>
+        )}
+        <MatchCount type={rule.type} method={fields.method} address={fields.address} operation={fields.operation} unnamedGraphQL={fields.unnamedGraphQL} source={first.id} />
         <Fields {...{ rule, fields, change, example, source: first }} />
         {error && <p className="error">{error}</p>}
       </div>
@@ -194,9 +198,9 @@ function RuleEditor({ source: first, rule, turnsOn, example, onClose }: EditorPr
   );
 }
 
-function MatchCount({ type, method, address, operation, source }: { type: RuleType; method: string; address: string; operation: string; source: string }) {
+function MatchCount({ type, method, address, operation, unnamedGraphQL, source }: { type: RuleType; method: string; address: string; operation: string; unnamedGraphQL: boolean; source: string }) {
   const entries = useModel((model) => model.entries);
-  const { count, all, isForAll } = useMemo(() => matchCountOf(type, { method, address, operation }, entries, source), [type, method, address, operation, entries, source]);
+  const { count, all, isForAll } = useMemo(() => matchCountOf(type, { method, address, operation, unnamedGraphQL }, entries, source), [type, method, address, operation, unnamedGraphQL, entries, source]);
   return (
     <p className={isForAll || count === 0 ? 'warning' : 'quiet'}>
       {isForAll ? 'This is for every request of the app.' : `Fits ${count} of the ${all} requests from this phone so far.`}
@@ -239,7 +243,7 @@ interface Preview { address: string; headers: string[]; removed?: Record<string,
 function RedirectFields({ rule, fields, change, example, source }: FieldsProps) {
   const computer = useModel((model) => model.pairing?.addresses[0]?.split(':')[0] ?? null);
   const [preview, setPreview] = useState<{ error: string | null; data: Preview | null }>({ error: null, data: null });
-  const { method, address, operation, to, removePrefix, allowed, allowUnchecked } = fields;
+  const { method, address, operation, unnamedGraphQL, to, removePrefix, allowed, allowUnchecked } = fields;
 
   useEffect(() => {
     let isCurrent = true;
@@ -256,7 +260,7 @@ function RedirectFields({ rule, fields, change, example, source }: FieldsProps) 
       clearTimeout(timer);
     };
     // Again only when the rule changed, not for each new request.
-  }, [method, address, operation, to, removePrefix, allowed, allowUnchecked]);
+  }, [method, address, operation, unnamedGraphQL, to, removePrefix, allowed, allowUnchecked]);
 
   const found = foundNamesOf(allowed, preview.data?.removed ?? {});
   const allow = (name: string, isAllowed: boolean) => {

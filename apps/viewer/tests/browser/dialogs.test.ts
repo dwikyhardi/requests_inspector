@@ -289,6 +289,40 @@ test('changes: a response is faked from the request, and real again', async () =
   assert.equal(await editor.isVisible(), true);
 });
 
+test('changes: a rule from a GraphQL request without a name is only for such requests', async () => {
+  const graphql = { source: 'a', method: 'POST', url: 'https://one.example/graphql' };
+  const viewer = await openViewer({ entries: [
+    entry(1, { source: 'b' }), entry(2, { ...graphql, operation: 'GetCards' }), entry(3, { ...graphql, operation: '' }), entry(4, graphql), entry(5, { ...graphql, operation: '' }),
+  ] });
+  const { page } = viewer;
+  phone(viewer);
+  await change(viewer, 'Slow down');
+  const editor = dialog(page, 'Phone A: Slow down');
+  const check = editor.getByRole('checkbox', { name: 'Only GraphQL requests without an operation name' });
+  const older = editor.getByText(/older requests_inspector_plus/);
+  assert.equal(await check.isChecked(), true);
+  await editor.getByText('Fits 2 of the 4 requests from this phone so far.', { exact: true }).waitFor();
+
+  // An older phone ignores the condition. That does not stop the person.
+  await older.waitFor();
+  await check.uncheck();
+  await editor.getByText('Fits 4 of the 4 requests from this phone so far.', { exact: true }).waitFor();
+  assert.equal(await older.count(), 0);
+  await check.check();
+  await older.waitFor();
+  await viewer.receive({ t: 'sources', items: [{ ...source('a', { name: 'Phone A' }), unnamedGraphQL: true }, source('b')] });
+  await older.waitFor({ state: 'hidden' });
+
+  // A name takes its place.
+  await field(editor, 'Name of the GraphQL operation (optional)').fill('GetCards');
+  assert.equal(await check.count(), 0);
+  await field(editor, 'Name of the GraphQL operation (optional)').fill('');
+  assert.equal(await check.isChecked(), true);
+
+  const [rule] = rulesIn(await sent(viewer, 'rules', () => button(editor, 'Turn on').click()));
+  assert.deepEqual(rule!.match, { method: 'POST', address: 'https://one.example/graphql', unnamedGraphQL: true });
+});
+
 test('changes: a redirect shows what the other server gets', async () => {
   const viewer = await openViewer();
   const { page } = viewer;

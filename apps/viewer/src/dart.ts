@@ -7,7 +7,9 @@ export interface Matcher {
   readonly method: string | null | undefined;
   readonly address: string | null | undefined;
   readonly operation: string | null | undefined;
+  readonly unnamedGraphQL: boolean;
   readonly isForAll: boolean;
+  /** `operation` is empty for a GraphQL operation without a name, and null without GraphQL. */
   matches(method: string, url: string, query: string, operation: string | null): boolean;
 }
 

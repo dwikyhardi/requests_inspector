@@ -93,10 +93,10 @@ the top right.
 | **Slow down** | Extra seconds, a limited speed, requests that fail by chance, or offline. |
 
 **Which requests.** A change fits by method, address and the name of a GraphQL
-operation. In the address, `*` stands for any text, so
-`https://api.example.com/orders/*` fits every order. Parameters behind a `?` only
-count when the address you write has a `?`. The dialog says how many requests so far
-fit.
+operation, or only GraphQL requests without such a name. In the address, `*` stands
+for any text, so `https://api.example.com/orders/*` fits every order. Parameters
+behind a `?` only count when the address you write has a `?`. The dialog says how
+many requests so far fit.
 
 **In which order.** A request goes through these steps on the phone:
 

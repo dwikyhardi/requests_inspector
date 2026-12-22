@@ -654,6 +654,8 @@ class LiveViewer extends ChangeNotifier {
     'control': _allowsControl,
     'pause': _pauseSettings.toJson(),
     'rules': [for (final rule in activeRules) rule.id],
+    // This version knows `RuleMatch.unnamedGraphQL`.
+    'unnamedGraphQL': true,
   });
 
   // Requests ---------------------------------------------------------------

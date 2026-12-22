@@ -105,8 +105,15 @@ test('small helpers', () => {
   assert.deepEqual(['7', ' 7 ', '+7', '7.5', '', 'x'].map(integerOf), [7, 7, 7, null, null, null]);
 
   const entries = [1, 2, 3].map((id) => new Entry(json({ id, source: id === 3 ? 'b' : 'a', method: 'GET', url: `https://one.example/items/${id}` })));
-  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '' }, entries, 'a'), { count: 2, all: 2, isForAll: true });
-  assert.deepEqual(matchCountOf('fake', { method: 'GET', address: 'https://one.example/items/1', operation: '' }, entries, 'a'), { count: 1, all: 2, isForAll: false });
+  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 2, all: 2, isForAll: true });
+  assert.deepEqual(matchCountOf('fake', { method: 'GET', address: 'https://one.example/items/1', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 1, all: 2, isForAll: false });
+  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '', unnamedGraphQL: true }, entries, 'a'), { count: 0, all: 2, isForAll: false });
+
+  // A name takes the place of the condition for requests without one.
+  const unnamed = new Rule({ id: 'x', type: 'slow', match: { method: 'POST', unnamedGraphQL: true } });
+  assert.deepEqual(ruleOf(unnamed, fieldsOf(unnamed)).json.match, { method: 'POST', unnamedGraphQL: true });
+  assert.deepEqual(ruleOf(unnamed, { ...fieldsOf(unnamed), operation: 'A' }).json.match, { method: 'POST', operation: 'A' });
+  assert.deepEqual(ruleOf(unnamed, { ...fieldsOf(unnamed), unnamedGraphQL: false }).json.match, { method: 'POST' });
 
   const found = foundNamesOf(['x-key'], { headers: ['Authorization'], body: ['token', 'pin'], query: ['token'] });
   assert.deepEqual([...found], [['x-key', []], ['authorization', ['headers']], ['token', ['body', 'query']], ['pin', ['body']]]);
