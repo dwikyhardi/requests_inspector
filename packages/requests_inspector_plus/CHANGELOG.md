@@ -6,6 +6,9 @@
 - A body larger than 64 KB stays on the phone until somebody opens it on the computer, or saves it as HAR or as a session. Large frames are packed with zlib in a background isolate.
 - The connection waits 20 s for the answer to a ping, so a slow network keeps it.
 - In debug builds, **Control from computer** stays on after a restart of the app, for the same computer. Turning it off, **Disconnect** and **Forget** clear it. Release and profile builds always start with it off.
+- A rule from the computer can be for GraphQL requests without an operation name only, so it does not change the named ones on the same address.
+- The cURL command of an upload has only the name of the file, not its path on the phone, and no longer the content type with a wrong boundary. Run it in the folder that holds the file.
+- Copied text has no control characters, only tabs and line breaks. A cURL command writes them as escapes, so that it still sends the same.
 - New setting `liveViewer` on `RequestsInspector` and `InspectorController`. It is on by default, except in release builds, and works only while `enabled` is true.
 - New API: `InspectorController().liveViewer` is a `LiveViewer` (a `ChangeNotifier`) with `connect`, `connectWithLink`, `reconnect`, `disconnect`, `forget`, `status` and `allowsControl`. Errors come as `LiveViewerException`. `InspectorController().showLiveViewer(link: ...)` opens the connect screen, for example with a `requests-inspector:` link from the QR code of the command.
 - The package moved to `packages/requests_inspector_plus` in its repository. Its API did not change. To depend on the git repository, add `path: packages/requests_inspector_plus`.
