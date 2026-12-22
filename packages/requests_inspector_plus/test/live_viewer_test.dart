@@ -289,6 +289,34 @@ void main() {
     );
   });
 
+  test('cURL names an uploaded file without its folder on the phone', () {
+    String command(String? filename) => CurlCommandGenerator(
+      RequestDetails(
+        requestMethod: RequestMethod.POST,
+        url: 'https://a.example',
+        headers: {
+          'Content-Type': 'multipart/form-data; boundary=--x',
+          'x': '1',
+        },
+        requestBody: FormData()
+          ..files.add(
+            MapEntry(
+              'photo',
+              MultipartFile.fromBytes([1], filename: filename),
+            ),
+          ),
+      ),
+    ).generate();
+    // curl writes the content type itself, with the boundary it uses.
+    String expected(String file) =>
+        "curl -X POST 'https://a.example' -H 'x: 1' -F 'photo=@$file' -L -k ";
+    expect(command('/data/user/0/app/cache/a.png'), expected('"a.png"'));
+    expect(command(r'C:\photos\a.png'), expected('"a.png"'));
+    expect(command('a;type=b,"c".png'), expected(r'"a;type=b,\"c\".png"'));
+    expect(command('/cache/'), expected('"file"'));
+    expect(command(null), expected('"file"'));
+  });
+
   test('a HAR file can hold many requests and their labels', () {
     final har = jsonDecode(
       const HarGenerator().generateAll([

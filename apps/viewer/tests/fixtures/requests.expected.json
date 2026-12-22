@@ -42,7 +42,7 @@
     "form": null
   },
   "Form data with files": {
-    "curl": "curl -X POST 'https://example.com/upload' -H 'content-type: multipart/form-data; boundary=--x' --form-string 'a=@/etc/passwd' --form-string 'note=it'\\''s' -F 'file=@a.txt' -F 'photo=@file' -L -k ",
+    "curl": "curl -X POST 'https://example.com/upload' --form-string 'a=@/etc/passwd' --form-string 'note=it'\\''s' -F 'file=@\"a.txt\"' -F 'photo=@\"file\"' -L -k ",
     "address": "https://example.com/upload",
     "document": null,
     "form": {

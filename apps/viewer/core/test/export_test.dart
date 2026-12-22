@@ -113,7 +113,7 @@ void main() {
         of('Form data with files')['curl'],
         allOf(
           contains("--form-string 'a=@/etc/passwd'"),
-          contains("-F 'file=@a.txt'"),
+          contains("-F 'file=@\"a.txt\"'"),
         ),
       );
       expect(of('Form data with files')['form'], {

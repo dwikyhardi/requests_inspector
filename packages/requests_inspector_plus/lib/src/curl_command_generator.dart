@@ -52,6 +52,11 @@ class CurlCommandGenerator {
     if (details.headers != null) {
       details.headers.forEach((key, value) {
         if (key == 'content-length') return;
+        // curl writes its own for a form, with the boundary it really uses.
+        if (details.requestBody is FormData &&
+            '$key'.toLowerCase() == 'content-type') {
+          return;
+        }
         final text = value is List ? value.join(', ') : value;
         curlCommand.write('-H ${_quote('$key: $text')} ');
       });
@@ -98,8 +103,12 @@ class CurlCommandGenerator {
         }
 
         for (var file in body.files) {
-          String fileName = file.value.filename ?? 'file';
-          curlCommand.write('-F ${_quote('${file.key}=@$fileName')} ');
+          // Only the name: the folder is one of the phone. Without this file in
+          // the folder of the terminal curl stops, and sends nothing wrong.
+          final name = (file.value.filename ?? '').split(RegExp(r'[/\\]')).last;
+          // Quoted for curl too, which ends an unquoted name at ; or ,
+          final fileName = name.isEmpty ? 'file' : name.replaceAll('"', r'\"');
+          curlCommand.write('-F ${_quote('${file.key}=@"$fileName"')} ');
         }
       } else {
         curlCommand.write('--data-raw ${_quote(encodeWire(body))} ');
