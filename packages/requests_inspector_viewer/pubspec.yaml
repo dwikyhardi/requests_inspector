@@ -1,0 +1,28 @@
+name: requests_inspector_viewer
+description: See the API requests of your Flutter app live on your computer. The companion command of the requests_inspector_plus package.
+version: 0.1.0
+homepage: https://github.com/dwikyhardi/requests_inspector
+repository: https://github.com/dwikyhardi/requests_inspector/tree/main/packages/requests_inspector_viewer
+topics:
+  - network
+  - debugging
+  - http
+  - graphql
+
+environment:
+  sdk: ^3.13.0
+
+# No Flutter here: `dart pub global activate` has to work without it.
+dependencies:
+  args: ^2.7.0
+  basic_utils: ^5.8.2
+  crypto: ^3.0.6
+  path: ^1.9.0
+  qr: ^4.0.1
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0
+
+executables:
+  requests_inspector_viewer:

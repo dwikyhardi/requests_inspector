@@ -1,0 +1,103 @@
+{
+  "GET with a query and masked values": {
+    "curl": "curl -X GET 'https://shop.example/v1/orders?page=2&q=a+b%26c&ids=1&ids=2&big=12345678901234567890&token=%2A%2A%2A' -H 'accept: application/json' -H 'Authorization: ***' -L -k ",
+    "address": "https://shop.example/v1/orders?page=2&q=a+b%26c&ids=1&ids=2&big=12345678901234567890&token=%2A%2A%2A",
+    "document": null,
+    "form": null
+  },
+  "GET with a query in the address and keys that are numbers": {
+    "curl": "curl -X GET 'https://shop.example/search?lang=en&z=1&10=2&2=3' -H '10: ten' -H 'accept: */*' -L -k ",
+    "address": "https://shop.example/search?lang=en&z=1&10=2&2=3",
+    "document": null,
+    "form": null
+  },
+  "POST JSON as in the old test": {
+    "curl": "curl -X POST 'https://example.com/users?page=12345678901234567890&q=a+b%26c' -H 'content-type: application/json' --data-raw '{\"id\":12345678901234567890,\"name\":\"it'\\''s\"}' -L -k ",
+    "address": "https://example.com/users?page=12345678901234567890&q=a+b%26c",
+    "document": null,
+    "form": null
+  },
+  "POST JSON with numbers at the edges": {
+    "curl": "curl -X POST 'https://example.com/measure?tiny=0.1e400&negative=-0&small=1E-7&exp=-2.5e%2B3' -H 'content-type: application/json; charset=utf-8' -H 'x-count: 3' --data-raw '{\"huge\":0.1e400,\"price\":1.10,\"id\":-12345678901234567890,\"list\":[1,-0.0,1e999]}' -L -k ",
+    "address": "https://example.com/measure?tiny=0.1e400&negative=-0&small=1E-7&exp=-2.5e%2B3",
+    "document": null,
+    "form": null
+  },
+  "GraphQL with variables in the body": {
+    "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":12345678901234567890},\"query\":\"query GetUser($id: ID!) { user(id: $id) { name ... on Admin { role } } }\"}' -L -k ",
+    "address": "https://api.example/graphql",
+    "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n... on Admin {\nrole\n}\n}\n}",
+    "form": null
+  },
+  "GraphQL link with separate variables": {
+    "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":\"7\",\"limit\":3},\"query\":\"query GetUser($id: ID!) {\\n  user(id: $id) {\\n    name\\n  }\\n}\"}' -L -k ",
+    "address": "https://api.example/graphql",
+    "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n}\n}",
+    "form": null
+  },
+  "GraphQL link with large numbers in the variables": {
+    "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":12345678901234567000.0,\"ratio\":1.0},\"query\":\"query GetUser($id: ID!) { user(id: $id) { name } }\"}' -L -k ",
+    "address": "https://api.example/graphql",
+    "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n}\n}",
+    "form": null
+  },
+  "Form data with files": {
+    "curl": "curl -X POST 'https://example.com/upload' --form-string 'a=@/etc/passwd' --form-string 'note=it'\\''s' -F 'file=@\"a.txt\"' -F 'photo=@\"file\"' -L -k ",
+    "address": "https://example.com/upload",
+    "document": null,
+    "form": {
+      "fields": [
+        [
+          "a",
+          "@/etc/passwd"
+        ],
+        [
+          "note",
+          "it's"
+        ]
+      ],
+      "files": [
+        [
+          "file",
+          "a.txt",
+          3
+        ],
+        [
+          "photo",
+          null,
+          12
+        ]
+      ]
+    }
+  },
+  "Form fields": {
+    "curl": "curl -X POST 'https://example.com/login' -H 'Content-Type: application/x-www-form-urlencoded' --data-raw 'id=12345678901234567890&q=a+b%26c' -L -k ",
+    "address": "https://example.com/login",
+    "document": null,
+    "form": null
+  },
+  "WebSocket": {
+    "curl": null,
+    "address": "wss://api.example/graphql",
+    "document": "subscription OnMessage {\nmessage {\ntext\n}\n}",
+    "form": null
+  },
+  "Text body": {
+    "curl": "curl -X PUT 'https://example.com/notes/1' -H 'content-type: text/plain' --data-raw 'Hello,\nit'\\''s me 🙂' -L -k ",
+    "address": "https://example.com/notes/1",
+    "document": null,
+    "form": null
+  },
+  "Cut parts": {
+    "curl": "curl -X POST 'https://example.com/import' -H 'content-type: application/json' --data-raw '{\"items\":[{\"id\":1},{\"id\"' -L -k ",
+    "address": "https://example.com/import",
+    "document": null,
+    "form": null
+  },
+  "No answer, with a name from the app": {
+    "curl": "curl -X GET 'https://example.com/profile' -H 'accept: application/json' -L -k ",
+    "address": "https://example.com/profile",
+    "document": null,
+    "form": null
+  }
+}

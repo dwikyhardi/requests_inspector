@@ -1,0 +1,88 @@
+/* The bar, the list of requests, the requests that wait, and the sidebar. */
+
+/* The bar ------------------------------------------------------------------------------------- */
+
+.bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--bar); }
+.bar.narrow { flex-direction: column; align-items: stretch; }
+.bar-row { display: flex; align-items: center; gap: 8px; }
+.bar .field { flex: 1; }
+.bar .field > input { padding: 0 12px; }
+.bar-phones { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 13.75rem; font-weight: 600; }
+.bar.narrow .bar-phones { flex: 1; max-width: none; }
+/* Narrow windows have no room for the whole text. */
+.bar-connect { flex: 0 1 auto; min-width: 0; }
+.bar.narrow .bar-connect { margin-right: auto; }
+.dot.off { color: var(--edge); }
+.bar-progress { flex: none; }
+
+/* The switch between the list and the timeline. */
+.views { display: flex; flex: none; height: var(--control); padding: 2px; border: 1px solid var(--edge); border-radius: 6px; background: var(--page); }
+.views > button { padding: 0 10px; border: 0; border-radius: 4px; background: none; color: var(--quiet); font-weight: 500; }
+.views > button[aria-pressed='true'] { background: var(--raised); color: var(--text); }
+.views > button:hover { background: var(--hover); }
+.views > button[aria-pressed='true']:hover { background: #35383e; }
+
+/* The list ------------------------------------------------------------------------------------ */
+
+.requests { display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; }
+.request {
+  display: flex; align-items: center; gap: 12px; height: 2.1875rem; padding: 0 18px;
+  background: var(--page); cursor: pointer;
+}
+.request > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request > .name { flex: 12 1 0; }
+.request > .address { flex: 10 1 0; color: var(--quiet); }
+.request > .phone { flex: none; width: 6.875rem; color: var(--quiet); }
+.request > .result { flex: none; width: 7.625rem; font-weight: 500; }
+.request > .took { flex: none; width: 3rem; color: var(--quiet); }
+.request > .dot { overflow: visible; }
+.request .again { margin-left: 0.5rem; }
+.request:hover { background: var(--hover); }
+.request[aria-selected='true'] { background: var(--selected); }
+
+/* The scroll bar takes room only below the header, so the header leaves the same room. */
+.request-head { flex: none; height: calc(2.1875rem - 1px); border-bottom: 1px solid var(--line); overflow: hidden; scrollbar-gutter: stable; cursor: default; font-size: var(--small); color: var(--quiet); }
+.request-head:hover { background: var(--page); }
+.request-head > .dot { visibility: hidden; }
+.request-head > .result { font-weight: 400; }
+.request-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; scrollbar-gutter: stable; }
+.request-rows { position: relative; }
+.request-rows > .request { position: absolute; left: 0; right: 0; }
+
+@container (width < 30rem) {
+  .request-head, .request > :is(.address, .took) { display: none; }
+  .request { padding: 0 16px; }
+  .request > .result { width: auto; }
+}
+@container (width <= 40rem) {
+  .request > .phone { display: none; }
+}
+
+/* Requests that wait -------------------------------------------------------------------------- */
+
+.paused { flex: none; max-height: 10.625rem; overflow: auto; padding: 10px 16px; background: var(--chosen); }
+.paused-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+
+/* The sidebar --------------------------------------------------------------------------------- */
+
+.sidebar { flex: 1; min-height: 0; overflow: auto; padding: 8px; background: var(--bar); }
+.sidebar.side-row { flex: none; display: flex; gap: 4px; overflow: auto hidden; }
+.side-heading { padding: 14px 8px 3px; color: var(--quiet); font-size: var(--small); font-weight: 500; }
+.side-item { display: flex; align-items: center; border-radius: 6px; color: var(--quiet); font-size: 0.875rem; }
+.side-row > .side-item { flex: none; }
+.side-item:hover { background: var(--hover); }
+.side-item.selected { background: var(--chosen); color: var(--link); }
+.side-choose {
+  display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px;
+  border: 0; border-radius: 6px; background: none; color: inherit; text-align: left;
+}
+.side-title { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.side-row .side-title { flex: none; }
+.side-note { color: var(--slow); font-size: var(--small); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.side-count { flex: none; font-size: var(--small); }
+.side-item > .side-more { display: none; width: 1.25rem; height: 1.25rem; border-radius: 4px; }
+.side-item > .side-more .icon-image { width: 1rem; height: 1rem; }
+/* The menu button is there when the item is hovered, focused, selected or its menu is open. */
+.side-item.has-menu:is(:hover, :focus-within, .selected, :has(> [aria-expanded='true'])) { padding-right: 2px; }
+.side-item.has-menu:is(:hover, :focus-within, .selected, :has(> [aria-expanded='true'])) > .side-choose { padding-right: 0; }
+.side-item.has-menu:is(:hover, :focus-within, .selected, :has(> [aria-expanded='true'])) > .side-more { display: inline-flex; }

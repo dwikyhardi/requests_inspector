@@ -1,0 +1,21 @@
+name: viewer_core
+description: The Dart code that the phone and the page of the viewer share, compiled to JavaScript for the page.
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  dio: ^5.8.0+1
+  requests_inspector_plus:
+    path: ../../../packages/requests_inspector_plus
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  graphql: ^5.2.4
+  material_ui: ^1.11.1
+  requests_inspector_viewer:
+    path: ../../../packages/requests_inspector_viewer

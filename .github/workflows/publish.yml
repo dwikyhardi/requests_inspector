@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
-          version="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
+          version="$(awk '/^version:/ {print $2; exit}' packages/requests_inspector_plus/pubspec.yaml)"
           test "$RELEASE_TAG" = "requests_inspector_plus-v$version"
 
   publish:
@@ -37,3 +37,4 @@ jobs:
     with:
       sdk: '3.14.0'
       use-flutter: true
+      working-directory: packages/requests_inspector_plus
