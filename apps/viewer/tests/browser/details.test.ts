@@ -411,6 +411,28 @@ test('a body of 5 MB opens and scrolls to its end', async () => {
   await until(page, async () => (await page.locator('.body-row', { hasText: `Item ${count}` }).count()) > 0, 'the end in readable view');
 });
 
+test('copied text has no control characters, only tabs and line breaks', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), JSON.stringify('one\u001b[31m\ttwo\r\nthree\u0000\u007f\u009b four\rfive 👩‍💻')]);
+  await choose(viewer);
+  const clean = 'one[31m\ttwo\nthree four\nfive 👩‍💻';
+  await page.getByRole('button', { name: 'Copy or save more' }).click();
+  await page.getByRole('menuitem', { name: 'Copy the response body' }).click();
+  await page.getByText('Body of the response copied').waitFor();
+  assert.equal(await viewer.clipboard(), clean);
+
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.body-row')];
+    const last = rows.at(-1)!;
+    getSelection()!.setBaseAndExtent(rows[0]!, 0, last, last.childNodes.length);
+  });
+  await page.keyboard.press('ControlOrMeta+C');
+  // A row shows each of its tabs and line breaks as a space.
+  assert.equal(await viewer.clipboard(), 'one[31m two \nthree four five 👩‍💻');
+});
+
 test('copying a selection takes the rows that are not drawn, and no breaks of wrapped rows', async () => {
   const viewer = await openViewer({ width: 1000, height: 900 });
   const { page } = viewer;

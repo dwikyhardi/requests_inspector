@@ -300,10 +300,7 @@ void main() {
         },
         requestBody: FormData()
           ..files.add(
-            MapEntry(
-              'photo',
-              MultipartFile.fromBytes([1], filename: filename),
-            ),
+            MapEntry('photo', MultipartFile.fromBytes([1], filename: filename)),
           ),
       ),
     ).generate();
@@ -315,6 +312,22 @@ void main() {
     expect(command('a;type=b,"c".png'), expected(r'"a;type=b,\"c\".png"'));
     expect(command('/cache/'), expected('"file"'));
     expect(command(null), expected('"file"'));
+  });
+
+  test('cURL writes control characters as escapes, and keeps their value', () {
+    String body(String text) => CurlCommandGenerator(
+      RequestDetails(
+        requestMethod: RequestMethod.POST,
+        url: 'https://a.example',
+        requestBody: text,
+      ),
+    ).generate().split('--data-raw ').last;
+    // NUL can not be in an argument, so it is left out.
+    expect(
+      body("it's\t1\\2\r\n\x1b[31m\x00\x7f\u009b7"),
+      "\$'it\\'s\t1\\\\2\\015\n\\033[31m\\177\\302\\2337' -L -k ",
+    );
+    expect(body('a\tb\nc\\'), "'a\tb\nc\\' -L -k ");
   });
 
   test('a HAR file can hold many requests and their labels', () {

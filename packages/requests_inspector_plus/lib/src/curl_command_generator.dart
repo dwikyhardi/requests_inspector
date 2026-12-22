@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'request_details.dart';
+import 'helpers/copyable.dart';
 import 'helpers/graphql_helper.dart';
 import 'live_viewer/captured_request.dart';
 import 'live_viewer/wire.dart';
@@ -65,7 +68,26 @@ class CurlCommandGenerator {
 
   /// Captured values come from outside, so a quote in them may not end the
   /// argument and start a command in the terminal.
-  String _quote(String text) => "'${text.replaceAll("'", r"'\''")}'";
+  String _quote(String text) {
+    if (!text.contains(controlCharacters)) {
+      return "'${text.replaceAll("'", r"'\''")}'";
+    }
+    // As escapes, because a terminal acts on the characters themselves. As
+    // bytes, because the bash of macOS does not know \u.
+    final escaped = text
+        .replaceAll(r'\', r'\\')
+        .replaceAll("'", r"\'")
+        // An argument can not hold it.
+        .replaceAll('\x00', '')
+        .replaceAllMapped(
+          controlCharacters,
+          (match) => [
+            for (final byte in utf8.encode(match[0]!))
+              '\\${byte.toRadixString(8).padLeft(3, '0')}',
+          ].join(),
+        );
+    return "\$'$escaped'";
+  }
 
   String _queryParameters() {
     final query = encodeQuery(details.queryParameters);

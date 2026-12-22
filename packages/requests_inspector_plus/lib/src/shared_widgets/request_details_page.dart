@@ -6,6 +6,7 @@ import 'package:requests_inspector_plus/requests_inspector_plus.dart';
 import 'package:requests_inspector_plus/src/json_pretty_converter.dart';
 
 import '../graphql_tree_view_widget.dart';
+import '../helpers/copyable.dart';
 import '../helpers/graphql_helper.dart';
 import '../helpers/inspector_helper.dart';
 import '../helpers/request_search_scanner.dart';
@@ -324,7 +325,7 @@ class RequestDetailsPage extends StatelessWidget {
                   InkWell(
                     child: const Icon(Icons.copy, color: Colors.grey, size: 20),
                     onTap: () {
-                      Clipboard.setData(ClipboardData(text: txtCopy));
+                      Clipboard.setData(ClipboardData(text: copyable(txtCopy)));
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Copied to clipboard')),
                       );

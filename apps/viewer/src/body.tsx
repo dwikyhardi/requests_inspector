@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
 import { Icon, textScale } from './controls.tsx';
+import { copyableOf } from './dart.ts';
 import { readableValue, side, type Metrics, type RowLayout, type Section, type SectionMatch } from './tabs.ts';
 
 // Widths of characters -------------------------------------------------------------------------------
@@ -382,7 +383,7 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
         if (!isEnd && (!place || place.isLast)) text.push('\n');
       }
     }
-    event.clipboardData.setData('text/plain', text.join(''));
+    event.clipboardData.setData('text/plain', copyableOf(text.join('')));
     event.preventDefault();
   };
 

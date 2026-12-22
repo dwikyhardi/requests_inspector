@@ -1,6 +1,6 @@
 import { confirmSave } from './ask.tsx';
 import { showMessage } from './controls.tsx';
-import { curlOf } from './dart.ts';
+import { copyableOf, curlOf } from './dart.ts';
 import type { HarJob, HarProgress } from './har-worker.ts';
 import workerUrl from './har-worker.ts?worker&url';
 import type { Entry } from './model.ts';
@@ -9,7 +9,7 @@ import { model } from './store.ts';
 /** Copies `text` and tells the person. `what` is the start of the message. */
 export async function copyText(text: string, what: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(copyableOf(text));
     showMessage(`${what} copied`);
   } catch {
     showMessage('The browser did not allow copying.');

@@ -14,6 +14,7 @@ import 'har_generator.dart';
 import 'json_pretty_converter.dart';
 import 'live_viewer/captured_request.dart';
 import 'live_viewer/rules.dart';
+import 'helpers/copyable.dart';
 import 'helpers/request_search_scanner.dart';
 import 'enums/share_type_enum.dart';
 import 'requests_filter.dart';
@@ -494,7 +495,7 @@ class InspectorController extends ChangeNotifier {
       ],
     ];
 
-    return listOfContent.join();
+    return copyable(listOfContent.join());
   }
 
   Future<RequestDetails?> editRequest(RequestDetails requestDetails) {

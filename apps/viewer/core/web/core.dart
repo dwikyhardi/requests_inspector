@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:requests_inspector_plus/src/helpers/copyable.dart' as helpers;
 import 'package:requests_inspector_plus/src/live_viewer/rule_match.dart';
 import 'package:requests_inspector_plus/src/request_details.dart';
 import 'package:viewer_core/export.dart';
@@ -29,6 +30,8 @@ class _Core {
   /// [decodeExactly] written back as JSON, so that tests can compare it with
   /// the Dart VM.
   String decode(String json) => jsonEncode(decodeExactly(json));
+
+  String copyable(String text) => helpers.copyable(text);
 
   String? document(String body) => documentOf(body);
 

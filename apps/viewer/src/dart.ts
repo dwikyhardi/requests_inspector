@@ -18,6 +18,7 @@ interface Core {
   curl(summary: string, parts: string): string;
   har(summaries: string[], parts: string[]): string;
   address(url: string, query: string): string;
+  copyable(text: string): string;
   decode(json: string): string;
   document(body: string): string | null | undefined;
   form(part: string): string | null | undefined;
@@ -31,6 +32,8 @@ export const curlOf = (summary: object, parts: string) => core.curl(JSON.stringi
 export const harOf = (summaries: object[], parts: string[]) => core.har(summaries.map((s) => JSON.stringify(s)), parts);
 /** The address with its query, as the phone builds it. */
 export const addressOf = (url: string, query: string) => core.address(url, query);
+/** The text without control characters, for the clipboard. */
+export const copyableOf = (text: string) => core.copyable(text);
 /** `decodeExactly` of the Dart code, written back as JSON. Only for tests. */
 export const decodeOf = (json: string) => core.decode(json);
 /** The GraphQL document in a request body with one field on each line, or null. */
