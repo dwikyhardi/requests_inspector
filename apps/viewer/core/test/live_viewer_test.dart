@@ -2560,12 +2560,12 @@ void main() {
         fake('a', more: {'status': 500}),
         slow({'kilobits': 1, 'match': <String, dynamic>{}}),
       ]);
-      // 12 bytes at 1 kilobit per second.
+      // The decoded body counts as 11 bytes, so 88 ms at 1 kilobit per second.
       expect(
         await timeOf(
           () => dio.get('/slow').then<void>((_) {}, onError: (_) {}),
         ),
-        greaterThanOrEqualTo(90),
+        greaterThanOrEqualTo(80),
       );
     });
   });

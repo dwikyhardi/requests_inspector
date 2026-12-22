@@ -1,9 +1,10 @@
-name: Publish requests_inspector_plus
+name: Publish to pub.dev
 
 on:
   push:
     tags:
       - 'requests_inspector_plus-v*'
+      - 'requests_inspector_viewer-v*'
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -25,11 +26,14 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
-          version="$(awk '/^version:/ {print $2; exit}' packages/requests_inspector_plus/pubspec.yaml)"
-          test "$RELEASE_TAG" = "requests_inspector_plus-v$version"
+          # The tag patterns above allow only these two packages.
+          package="${RELEASE_TAG%%-v*}"
+          version="$(awk '/^version:/ {print $2; exit}' "packages/$package/pubspec.yaml")"
+          test "$RELEASE_TAG" = "$package-v$version"
 
   publish:
     needs: verify-main
+    if: startsWith(github.ref_name, 'requests_inspector_plus-v')
     permissions:
       contents: read
       id-token: write
@@ -38,3 +42,60 @@ jobs:
       sdk: '3.14.0'
       use-flutter: true
       working-directory: packages/requests_inspector_plus
+
+  # The viewer publishes its page, which is built first. That build runs npm, so
+  # it happens here without the pub.dev credential, which only the next job gets.
+  viewer-archive:
+    needs: verify-main
+    if: startsWith(github.ref_name, 'requests_inspector_viewer-v')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/requests_inspector_viewer
+    steps:
+      - uses: actions/checkout@v4
+      # For apps/viewer/core, the Dart code that the page compiles to JavaScript.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      # The version is `engines` in package.json.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: apps/viewer/package.json
+          cache: npm
+          cache-dependency-path: apps/viewer/package-lock.json
+      - run: dart pub get
+      - run: dart tool/build_page.dart
+      - run: dart pub publish --dry-run
+      - name: Package the archive and check that it holds the built page
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/package.tar.gz"
+          dart pub publish --to-archive="$archive" --skip-validation
+          tar -tzf "$archive" > "$RUNNER_TEMP/files.txt"
+          test -s lib/src/page/index.html
+          missing="$(find lib/src/page -type f | grep -vxFf "$RUNNER_TEMP/files.txt" || true)"
+          if [ -n "$missing" ]; then echo "::error::Not in the package: $missing"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viewer-archive
+          path: ${{ runner.temp }}/package.tar.gz
+          if-no-files-found: error
+
+  viewer-publish:
+    needs: viewer-archive
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      # Also gets the pub.dev credential from GitHub's OIDC token.
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.14.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: viewer-archive
+          path: ${{ runner.temp }}/
+      - run: dart pub publish --from-archive="$RUNNER_TEMP/package.tar.gz" --force
