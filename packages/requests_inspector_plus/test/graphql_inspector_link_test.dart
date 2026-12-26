@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
@@ -266,6 +267,43 @@ void main() {
       expect(logged, isNot(contains('real-')));
       expect(logged, contains('ada'));
       expect(responses.single.data!['token'], 'real-1');
+    });
+
+    test('a masker that fails does not change the answer', () async {
+      final reported = <Object>[];
+      final report = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = report);
+      Future<List<Response>> answers(Link link) => GraphQLInspectorLink(
+            link,
+            masker: SensitiveDataMasker(
+              maskValueBuilder: (_, __) => throw StateError('masker'),
+            ),
+          )
+              .request(
+                Request(
+                  operation: Operation(document: gql('query me { me }')),
+                  variables: const {'password': 'real-1'},
+                ),
+              )
+              .toList();
+      HttpLink server(String body, int status) => HttpLink(
+            'https://example.com/graphql',
+            httpClient: MockClient((_) async => http.Response(body, status)),
+          );
+
+      expect(await answers(server('{"data":{"me":"ada"}}', 200)), hasLength(1));
+      final socket = _FixedWebSocketLink(const Response(response: {}));
+      expect(await answers(socket), hasLength(1));
+      await expectLater(
+        answers(server('{"data":null}', 500)),
+        throwsA(isA<HttpLinkServerException>()),
+      );
+      await expectLater(
+        answers(server('no JSON', 200)),
+        throwsA(isA<HttpLinkParserException>()),
+      );
+      expect(reported, List.filled(4, isA<StateError>()));
     });
   });
 }
