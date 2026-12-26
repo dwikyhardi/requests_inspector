@@ -1,4 +1,4 @@
-## Unreleased
+## 1.3.0
 
 - **Security:** `SensitiveDataMasker` now also masks form data, objects with `toJson`, and nested names such as `user[password]`. Before, these values were shown in the inspector or sent to the computer in clear, and a redirect rule could pass nested form fields to the other server. The real request is still never changed. A redirect rule refuses an object that becomes plain text, unless the rule allows bodies that can not be checked.
 - **Security:** `GraphQLInspectorLink` and `addNewRequest` take an optional `masker`. The one of the Dio interceptor never applied to them, although the README said that the computer gets masked values. Pass it there too.
