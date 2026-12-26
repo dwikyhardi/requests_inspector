@@ -115,11 +115,22 @@ class AutoTagTest(unittest.TestCase):
         self.request.assert_not_called()
 
     def test_existing_tag_cannot_be_moved(self):
-        self.run.return_value.returncode = 0
         self.output.side_effect = ["old-commit\n", "new-commit\n"]
+        # The tag exists, but its commit is not part of this one.
+        self.run.side_effect = [MagicMock(returncode=code) for code in (0, 0, 0, 1)]
         with self.assertRaises(RuntimeError):
             self.main()
-        self.assertEqual(len(self.commands()), 3)
+        self.assertNotIn("push", str(self.commands()))
+
+    def test_later_push_waits_for_a_tagged_version(self):
+        self.run.return_value.returncode = 0
+        self.output.side_effect = ["old-commit\n", "new-commit\n"]
+        printed = self.main()
+        self.assertIn(f"::warning::{PLUS}-v1.2.3 is an earlier commit", printed)
+        self.assertEqual(self.commands()[-1], [
+            "git", "merge-base", "--is-ancestor", "old-commit", "new-commit"
+        ])
+        self.assertNotIn("push", str(self.commands()))
 
     def test_retry_does_not_push_an_existing_tag(self):
         self.run.return_value.returncode = 0
