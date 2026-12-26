@@ -1,4 +1,3 @@
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -8,8 +7,7 @@ from urllib.request import urlopen
 
 # Checked one after another: a skip or a failure of one never stops the other.
 PACKAGES = ("requests_inspector_plus", "requests_inspector_viewer")
-# The server pub publishes to; set only to test this script against another one.
-PUB = os.environ.get("PUB_HOSTED_URL", "https://pub.dev").rstrip("/")
+PUB = "https://pub.dev"
 
 
 def main():

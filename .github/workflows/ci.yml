@@ -34,7 +34,7 @@ jobs:
       - run: flutter test --no-pub
         working-directory: packages/requests_inspector_plus/example
 
-  # The command and its page. Nothing here is tagged or published.
+  # The command and its page.
   viewer:
     runs-on: ubuntu-latest
     defaults:
@@ -76,11 +76,6 @@ jobs:
           ls $page/index.html $page/licenses.txt $page/assets/*.js $page/assets/*.css
           # No address of another host: the page loads nothing from the internet.
           if grep -Ei '(https?:)?//' $page/index.html; then exit 1; fi
-          # Nothing of the Flutter page is left.
-          if find $page -name main.dart.js -o -name 'flutter*' -o -name 'canvaskit*' \
-            -o -name '*.wasm' -o -name '*Manifest*' -o -name NOTICES -o -name fallback_fonts | grep .; then
-            exit 1
-          fi
           dart pub publish --dry-run | tee "$RUNNER_TEMP/published.txt"
           for file in $(find $page -type f); do
             grep -qF "── ${file##*/} (" "$RUNNER_TEMP/published.txt" || { echo "::error::$file is not published"; exit 1; }

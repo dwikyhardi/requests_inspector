@@ -3,8 +3,6 @@ description: Flutter REST API and GraphQL request logger with capture control, s
 version: 1.2.0
 homepage: https://github.com/dwikyhardi/requests_inspector
 repository: https://github.com/dwikyhardi/requests_inspector/tree/main/packages/requests_inspector_plus
-# we can add screenshots here using screenshots key
-# please check this link https://dart.dev/tools/pub/pubspec#screenshots
 
 environment:
   sdk: ">=3.13.0 <4.0.0"
