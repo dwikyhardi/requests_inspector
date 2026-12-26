@@ -4,6 +4,7 @@ import 'package:collection/collection.dart';
 
 import '../helpers/masked_names.dart';
 import '../helpers/sensitive_data_masker.dart';
+import 'wire.dart';
 
 /// A masked value such as `***` would have been sent to a real server.
 class MaskedValueException implements Exception {
@@ -84,11 +85,11 @@ class _Unmask {
       return _mergeLists(real, shown, edited, field);
     }
 
-    final realJson = decodeJson(real);
-    final shownJson = decodeJson(shown);
-    final editedJson = decodeJson(edited);
+    final realJson = decodeAsWritten(real);
+    final shownJson = decodeAsWritten(shown);
+    final editedJson = decodeAsWritten(edited);
     if (realJson != null && shownJson != null && editedJson != null) {
-      return jsonEncode(_merge(realJson, shownJson, editedJson, field));
+      return encodeAsWritten(_merge(realJson, shownJson, editedJson, field));
     }
 
     return _checked(edited, field, masked: _isMaskedKey(field));
@@ -119,8 +120,10 @@ class _Unmask {
       result[i] = real[match];
     }
 
+    // With several changed items, two may have changed places too.
+    final isInPlace = edited.length == shown.length && open.length == 1;
     for (final i in open) {
-      result[i] = edited.length == shown.length && free.remove(i)
+      result[i] = isInPlace && free.contains(i)
           ? _merge(real[i], shown[i], edited[i], field)
           : _checked(edited[i], field);
     }
@@ -129,8 +132,11 @@ class _Unmask {
 
   /// A value the person typed. It may not contain a mask.
   dynamic _checked(dynamic value, String field, {bool masked = false}) {
-    if (masked && _masks.any((mask) => _equals.equals(mask, value))) {
-      throw MaskedValueException(field);
+    if (masked) {
+      final plain = jsonDecode(encodeAsWritten(value));
+      if (_masks.any((mask) => _equals.equals(mask, plain))) {
+        throw MaskedValueException(field);
+      }
     }
     if (value is Map) {
       value.forEach((key, v) => _checked(v, '$key', masked: _isMaskedKey(key)));
@@ -159,3 +165,50 @@ dynamic decodeJson(dynamic value) {
     return null;
   }
 }
+
+/// A number in a JSON text. Decoding would round a large one.
+class _Number {
+  const _Number(this.text);
+
+  final String text;
+
+  @override
+  bool operator ==(Object other) => other is _Number && other.text == text;
+
+  @override
+  int get hashCode => text.hashCode;
+}
+
+final _keyTextOrNumber = RegExp(
+  r'"([^"\\]*(?:\\.[^"\\]*)*)"(\s*:)?|-?\d[\d.eE+-]*',
+);
+
+/// Like [decodeJson], for [encodeAsWritten], which writes each number as it was.
+dynamic decodeAsWritten(dynamic value) {
+  if (decodeJson(value) == null) return null;
+  // The first letter tells a text from a number.
+  final marked = (value as String).replaceAllMapped(
+    _keyTextOrNumber,
+    (match) => match[2] != null
+        ? match[0]!
+        : match[1] == null
+        ? '"n${match[0]}"'
+        : '"t${match[1]}"',
+  );
+  return jsonDecode(
+    marked,
+    reviver: (_, value) => value is! String
+        ? value
+        : value.startsWith('n')
+        ? _Number(value.substring(1))
+        : value.substring(1),
+  );
+}
+
+String encodeAsWritten(dynamic value) => switch (value) {
+  _Number(:final text) => text,
+  final Map map =>
+    '{${[for (final MapEntry(:key, :value) in map.entries) '${jsonEncode('$key')}:${encodeAsWritten(value)}'].join(',')}}',
+  final List list => '[${list.map(encodeAsWritten).join(',')}]',
+  _ => encodeWire(value),
+};

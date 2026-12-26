@@ -224,6 +224,7 @@ function FakeFields({ rule, fields, change, example }: FieldsProps) {
         ? <p>Body: {formatBytes(before.length)}, too large to edit here. The app gets it as it was.</p>
         : <TextArea className="mono rule-body" label="Body" value={fields.body} onText={(body) => change({ body })} />}
       {example?.cut.includes('responseBody') && <p className="warning">The real body was too large to be sent here, so write your own.</p>}
+      {example?.binary.includes('responseBody') && <p className="warning">The real body is binary data, such as an image. The app would get text, so write your own.</p>}
       {isHidden && (
         <p className="warning">The phone hid some values as ***. The app will get *** for them, so write made-up values where it needs real ones.</p>
       )}

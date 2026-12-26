@@ -7,6 +7,9 @@
 - Phones with the same name get a number also when one of them disconnected, so
   their requests stay apart in a saved session. "(opened)" is added to a name
   only once. A phone that pairs again keeps its place in the list.
+- The note in place of binary data, such as `<binary data, 5 bytes>`, is no longer
+  used as the body of a fake response or an edited request, or as the response in
+  a HAR file. Needs the next version of `requests_inspector_plus` in the app.
 - A whole number over 64 bits typed in the editor is refused, instead of sent
   rounded.
 - Stopping the command while an action waits for the phone no longer ends with an

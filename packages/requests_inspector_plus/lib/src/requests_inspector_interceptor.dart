@@ -327,6 +327,7 @@ class RequestsInspectorInterceptor extends Interceptor {
         if (hasHeaders && edits['responseHeaders'] is! Map) {
           throw const SendAgainException('The headers must be a JSON object.');
         }
+        if (hasBody) refuseBinary(body);
         final newHeaders = hasHeaders
             ? unmask(
                 real: headers,

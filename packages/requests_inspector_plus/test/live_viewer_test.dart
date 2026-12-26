@@ -80,6 +80,30 @@ void main() {
       );
     });
 
+    test('is not guessed when several items of a list changed', () {
+      Map<String, dynamic> card(String name, [String pin = '***']) => {
+        'pin': pin,
+        'name': name,
+      };
+      // Swapped and renamed, or only renamed?
+      expect(
+        () => merge(
+          real,
+          (shown) => {
+            ...shown,
+            'cards': [card('b2'), card('a2')],
+          },
+        ),
+        throwsA(isA<MaskedValueException>()),
+      );
+      final typed = [card('b2', '7'), card('a2', '8')];
+      expect(
+        merge(real, (shown) => {...shown, 'cards': typed})['cards'],
+        typed,
+      );
+      expect(merge([1, 2, 3], (_) => [4, 5, 3]), [4, 5, 3]);
+    });
+
     test('can be replaced and removed', () {
       expect(merge(real, (shown) => {...shown, 'password': 'new'}), {
         ...real,
@@ -95,6 +119,41 @@ void main() {
           (shown) => '{"amount":6,"pin":"***"}',
         ),
         '{"amount":6,"pin":"1234"}',
+      );
+    });
+
+    test('in a JSON text leaves other numbers as they are written', () {
+      const text =
+          '{"id":123456789012345678901234,"price":1.10,"big":[9223372036854775808],'
+          '"note":"1.10","n":"a","token":"s"}';
+      expect(
+        merge(text, (shown) => shown.replaceFirst('"n":"a"', '"n":"b"')),
+        text.replaceFirst('"n":"a"', '"n":"b"'),
+      );
+      expect(
+        merge(
+          text,
+          (shown) =>
+              shown.replaceFirst('"n":"a"', '"n":98765432109876543210.50'),
+        ),
+        text.replaceFirst('"n":"a"', '"n":98765432109876543210.50'),
+      );
+    });
+
+    test('that is a number is not sent from a JSON text either', () {
+      final masker = SensitiveDataMasker(maskValueBuilder: (_, _) => 0);
+      const real = '{"pin":1234,"a":1}';
+      dynamic send(String edited) => unmask(
+        real: real,
+        shown: masker.mask(real),
+        edited: edited,
+        masker: masker,
+      );
+      expect(send('{"pin":0,"a":2}'), '{"pin":1234,"a":2}');
+      expect(send('{"pin":0,"a":0}'), '{"pin":1234,"a":0}');
+      expect(
+        () => send('{"more":{"pin":0},"a":1}'),
+        throwsA(isA<MaskedValueException>()),
       );
     });
 
@@ -212,6 +271,52 @@ void main() {
       );
     });
 
+    test('may keep a method that has other characters', () {
+      final request = CapturedRequest(
+        method: 'M-SEARCH',
+        url: 'https://a.example/x',
+      );
+      final edited = request.edited(request.show(), {
+        'headers': {'x': '1'},
+      });
+      expect(edited.method, 'M-SEARCH');
+      expect(
+        () => request.edited(request.show(), {'requestMethod': 'A B'}),
+        throwsA(isA<SendAgainException>()),
+      );
+    });
+
+    test('with bytes keeps them, and they can not be edited', () {
+      final request = CapturedRequest(
+        method: 'POST',
+        url: 'https://a.example/x',
+        body: Uint8List.fromList([1, 2]),
+      );
+      final edited = request.edited(request.show(), {'requestMethod': 'PUT'});
+      expect(edited.body, same(request.body));
+      // The body field of a viewer that does not know about bytes.
+      expect(
+        () => request.edited(request.show(), {
+          'requestBody': '<binary data, 2 bytes> ',
+        }),
+        throwsA(isA<SendAgainException>()),
+      );
+    });
+
+    test('with other variables keeps the numbers beside them', () {
+      final request = CapturedRequest(
+        method: 'POST',
+        url: 'https://a.example/x',
+        body: '{"query":"{ a }","id":123456789012345678901234,"variables":{}}',
+      );
+      expect(
+        request.edited(request.show(), {
+          'graphqlRequestVars': {'b': 1},
+        }).body,
+        '{"query":"{ a }","id":123456789012345678901234,"variables":{"b":1}}',
+      );
+    });
+
     test('with form data can be sent again, but not edited', () {
       final form = CapturedRequest(
         method: 'POST',
@@ -324,6 +429,71 @@ void main() {
       );
       expect(summary['cut'], ['responseBody']);
       expect((parts.last as String).length, cutPartLength);
+    });
+
+    test('has the operation that was sent, not the first one', () async {
+      final request = CapturedRequest(
+        method: 'POST',
+        url: 'https://a.example/graphql',
+        body: const {
+          'operationName': 'Second',
+          'query': 'query First { a } query Second { b }',
+        },
+        isGraphQLLink: true,
+      );
+      final (summary, _) = await encode(request.show());
+      expect(summary['operation'], 'Second');
+      expect(summary['name'], '');
+      final rule = SlowRule({
+        'id': 'r1',
+        'match': {'operation': summary['operation']},
+      });
+      expect(rule.matches(request), isTrue);
+    });
+
+    test('says which parts are binary', () async {
+      final (summary, parts) = await encode(
+        CapturedRequest(
+          method: 'POST',
+          url: 'https://a.example/x',
+          body: Uint8List(5),
+        ).show(responseBody: Stream.value(Uint8List(1))),
+      );
+      expect(summary['binary'], ['requestBody', 'responseBody']);
+      expect(parts[2], '<binary data, 5 bytes>');
+      expect(parts.last, '<stream>');
+      final (other, _) = await encode(
+        CapturedRequest(
+          method: 'POST',
+          url: 'x',
+          body: const <dynamic>[1],
+        ).show(),
+      );
+      expect(other, isNot(contains('binary')));
+    });
+
+    test('measures what an object of the app becomes', () {
+      final large = _Login('x' * (maxPartLength + 1));
+      for (final body in [
+        large,
+        {
+          'users': {large},
+        },
+      ]) {
+        final request = CapturedRequest(method: 'POST', url: 'x', body: body);
+        final ((header, _), length) = prepareFrame(
+          {},
+          request.show(),
+          onPhone: true,
+        );
+        expect(header['summary']['cut'], ['requestBody']);
+        expect(header['summary']['onPhone'], ['requestBody']);
+        expect(length, lessThan(smallFrame));
+      }
+      // One that holds itself has no end.
+      final endless = <String, dynamic>{};
+      endless['me'] = endless;
+      expect(roughLength(endless, maxPartLength), greaterThan(0));
     });
 
     test('says which requests can only be viewed', () async {

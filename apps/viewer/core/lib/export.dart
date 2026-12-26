@@ -19,6 +19,7 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
   final url = summary['url'] as String;
   final sentAt = DateTime.fromMillisecondsSinceEpoch(summary['sentAt'] as int);
   final decodedHeaders = decodeExactly(headers);
+  final binary = [...?(summary['binary'] as List?)?.cast<String>()];
   final sentBody = _body(body);
   // The app added these itself, perhaps with only the document. The variables
   // stay text, because decoding would round large numbers.
@@ -40,7 +41,7 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
     requestBody: isUrlEncoded(decodedHeaders) && body.startsWith('{')
         ? partFromWire(decodeExactly(body))
         : document ?? sentBody,
-    responseBody: _body(response),
+    responseBody: binary.contains('responseBody') ? null : _body(response),
     sentTime: sentAt,
     receivedTime: switch (summary['duration']) {
       final int duration => sentAt.add(Duration(milliseconds: duration)),
@@ -51,6 +52,7 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
     CapturedRequest(method: method, url: url),
     responseHeaders: decodeExactly(responseHeaders),
     labels: (summary['labels'] as List).cast(),
+    binary: binary,
     cut: [
       // The phone shortens a very long address.
       if (url.length > 8000 && url.endsWith('…')) 'url',

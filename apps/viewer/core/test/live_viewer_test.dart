@@ -728,13 +728,14 @@ void main() {
         phone.capture(got('${i + 2}', body));
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(bodies.where((body) => body.isEncoded), isEmpty);
+      // Only asked for their size, for the limit of what is kept.
+      expect([for (final body in bodies) body.reads], [1, 1, 1]);
       expect(phone.waitingCount, 3);
 
       page = await TestPage.open(server);
       await until(() => page.entries.length == 4 && phone.waitingCount == 0);
       expect(urls(), [for (var i = 1; i <= 4; i++) 'https://example.com/$i']);
-      expect(bodies.every((body) => body.isEncoded), isTrue);
+      expect(bodies.every((body) => body.reads > 1), isTrue);
     });
 
     test('reloading the page loses nothing', () async {
@@ -814,7 +815,8 @@ void main() {
       await page.close();
       await until(() => !viewer.isSending);
       for (var i = 1; i <= 10; i++) {
-        viewer.capture(got('$i', 'x' * (300 * 1024)));
+        final text = 'x' * (300 * 1024);
+        viewer.capture(got('$i', i.isEven ? text : _Encoded(text)));
       }
       await until(() => viewer.droppedCount == 7);
       expect(viewer.waitingCount, 3);
@@ -839,9 +841,9 @@ void main() {
           RequestsInspectorInterceptor(),
         ]);
       await app.get<dynamic>('/a');
-      expect(body.isEncoded, isFalse);
+      expect(body.reads, 0);
       await until(() => page.entries.isNotEmpty);
-      expect(body.isEncoded, isTrue);
+      expect(body.reads, greaterThan(1));
     });
 
     test('get through a network slower than the ping', () async {
@@ -1536,6 +1538,27 @@ void main() {
       expect(response.statusCode, 418);
       expect(response.headers['x-a'], ['1', '2']);
       expect(response.data, {'ok': false, 'token': 'secret-from-server'});
+    });
+
+    test('bytes of a response stay as they are', () async {
+      await start({'responses': true});
+      final answer = dio.get(
+        '/users',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      await until(() => page.paused.isNotEmpty);
+      final paused = page.paused.single;
+      expect(paused['binary'], ['responseBody']);
+      Future<String?> resume(Map<String, String> edits) =>
+          page.command({'t': 'resume', 'key': paused['key'], 'edits': edits});
+      expect(
+        await resume({'responseBody': '"<binary data, 41 bytes>!"'}),
+        contains('Binary data can not be edited'),
+      );
+      expect(await resume({'statusCode': '201'}), isNull);
+      final response = await answer;
+      expect(response.statusCode, 201);
+      expect(utf8.decode(response.data), contains('secret-from-server'));
     });
 
     test('nobody answers: the request continues unchanged', () async {
@@ -2468,6 +2491,18 @@ void main() {
       expect(api.received, isEmpty);
     });
 
+    test('is followed after a request with a body', () async {
+      other.redirects['/mock/pay'] = (303, '/mock/paid');
+      await start();
+      await setRules([redirect()]);
+      final response = await dio.post('/v1/pay', data: {'a': 1});
+      expect(response.data['ok'], isTrue);
+      expect(
+        [for (final request in other.received) request.method],
+        ['POST', 'GET'],
+      );
+    });
+
     test('is not used for a body that can not be checked', () async {
       await start();
       await setRules([redirect()]);
@@ -2688,10 +2723,15 @@ class _Broken {
 
 /// Says whether a frame was made of it.
 class _Encoded {
-  bool isEncoded = false;
+  _Encoded([this.text = 'encoded']);
+
+  final String text;
+
+  /// How often somebody asked for the JSON.
+  int reads = 0;
 
   Object toJson() {
-    isEncoded = true;
-    return 'encoded';
+    reads++;
+    return text;
   }
 }

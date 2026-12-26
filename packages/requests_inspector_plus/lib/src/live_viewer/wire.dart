@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../helpers/graphql_helper.dart';
+import '../helpers/masked_names.dart';
 import '../request_details.dart';
 import 'captured_request.dart';
 
@@ -41,6 +42,9 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
 /// Collects the frame for [details], and says about how long it gets. [header]
 /// is merged into the first line.
 ///
+/// The summary names in `binary` the parts that hold only a note, such as
+/// `<binary data, 5 bytes>`.
+///
 /// With [onPhone], each part larger than [smallFrame] is left out: its line is
 /// `null`, and the summary names it in `onPhone`, with its rough size.
 (PreparedFrame, int) prepareFrame(
@@ -51,14 +55,19 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
   final exchange = capturedExchanges[details];
   final captured = exchange?.request;
   final sent = captured?.forComputer(details) ?? details;
-  final parts = [
+  final values = [
     sent.headers,
     sent.queryParameters,
     sent.requestBody,
     sent.graphqlRequestVars,
     exchange?.responseHeaders,
     sent.responseBody,
-  ].map(_jsonReady).toList();
+  ];
+  final binary = [
+    for (final (i, value) in values.indexed)
+      if (isBinary(value)) wireParts[i],
+  ];
+  final parts = values.map(_jsonReady).toList();
 
   final cut = <String>[];
   final left = <String>[];
@@ -83,17 +92,18 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
       'method': details.methodName,
       'url': _short(details.url, 8000),
       'query': _short(captured?.maskedQuery ?? '', 8000),
-      'name': _short(_nameFromApp(details), 200),
-      'operation': _operation(details),
+      'name': _short(_nameFromApp(sent), 200),
+      'operation': _operation(sent),
       'status': details.statusCode,
       'sentAt': details.sentTime.millisecondsSinceEpoch,
       'duration': details.receivedTime
           ?.difference(details.sentTime)
           .inMilliseconds,
       'cut': cut,
+      if (binary.isNotEmpty) 'binary': binary,
       'viewOnly': _whyViewOnly(details, captured),
       'labels': ?exchange?.labels,
-      'hasErrors': _hasGraphQLErrors(details),
+      'hasErrors': _hasGraphQLErrors(sent),
       if (left.isNotEmpty) 'onPhone': left,
       'requestSize': ?sizes[2],
       'responseSize': ?sizes[5],
@@ -137,7 +147,7 @@ Object? _encodable(dynamic value) {
     return value.map((key, value) => MapEntry('$key', value));
   }
   if (value is Iterable) return value.toList();
-  if (value is Stream || value is ResponseBody) return '<stream>';
+  if (value is Stream || value is ResponseBody) return _stream;
   if (value is num || value is DateTime) return value.toString();
   try {
     return (value as dynamic).toJson();
@@ -146,14 +156,20 @@ Object? _encodable(dynamic value) {
   }
 }
 
+/// Whether the computer gets only a note in place of [part].
+bool isBinary(dynamic part) =>
+    // JSON lists are `List<dynamic>`, so this is a binary body.
+    part is List<int> && part.isNotEmpty ||
+    part is Stream ||
+    part is ResponseBody;
+
 dynamic _jsonReady(dynamic part) {
   if (part is FormData) return _formDataToWire(part);
-  // JSON lists are `List<dynamic>`, so this is a binary body.
-  if (part is List<int> && part.isNotEmpty) {
-    return '<binary data, ${part.length} bytes>';
-  }
-  return part;
+  if (!isBinary(part)) return part;
+  return part is List<int> ? '<binary data, ${part.length} bytes>' : _stream;
 }
+
+const _stream = '<stream>';
 
 Map<String, dynamic> _formDataToWire(FormData data) {
   return {
@@ -234,24 +250,30 @@ String _short(String text, int length) =>
 /// Stops counting above [limit], so it is quick for a huge body too.
 int roughLength(dynamic value, int limit) {
   var length = 0;
-  void add(dynamic value) {
-    if (length > limit) return;
+  void add(dynamic value, [int depth = 0]) {
+    // An object can hold itself.
+    if (length > limit || depth > 1000) return;
     if (value is String) {
       length += value.length + 2;
     } else if (value is Map) {
       for (final entry in value.entries) {
         if (length > limit) return;
         length += '${entry.key}'.length + 4;
-        add(entry.value);
+        add(entry.value, depth + 1);
       }
-    } else if (value is List) {
+    } else if (value is Iterable) {
       for (final item in value) {
         if (length > limit) return;
         length += 1;
-        add(item);
+        add(item, depth + 1);
       }
     } else {
-      length += 6;
+      final json = jsonOf(value);
+      if (identical(json, value)) {
+        length += 6;
+      } else {
+        add(json, depth + 1);
+      }
     }
   }
 

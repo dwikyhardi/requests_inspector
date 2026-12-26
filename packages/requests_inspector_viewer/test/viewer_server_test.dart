@@ -803,6 +803,17 @@ void main() {
     expect(ViewerServer.cleanName(5, 'fallback'), 'fallback');
   });
 
+  test('a summary names the binary parts only when the phone did', () {
+    expect(cleanSummary({}), isNot(contains('binary')));
+    expect(cleanSummary({'binary': 'requestBody'}), isNot(contains('binary')));
+    expect(
+      cleanSummary({
+        'binary': ['requestBody', 'other', 1],
+      })['binary'],
+      ['requestBody'],
+    );
+  });
+
   group('store', () {
     Entry entry(int id, [int size = 10]) =>
         Entry(id: id, source: 's', summary: const {}, parts: Uint8List(size));

@@ -332,8 +332,12 @@ class _RedirectAdapter implements HttpClientAdapter {
             // What was allowed, was allowed for the server of the rule only.
             : _Cleaner(_masker, const {}).headers(current.headers),
       );
+      // The next request has no body.
       next.headers.removeWhere(
-        (name, _) => name.toLowerCase() == Headers.contentTypeHeader,
+        (name, _) => const {
+          Headers.contentTypeHeader,
+          Headers.contentLengthHeader,
+        }.contains(name.toLowerCase()),
       );
       current = next;
       response = await send(current);
