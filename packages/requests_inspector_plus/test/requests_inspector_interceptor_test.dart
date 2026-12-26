@@ -203,6 +203,9 @@ void main() {
     });
 
     test('leaves the error as it was when nothing was edited', () async {
+      dio.interceptors
+        ..clear()
+        ..add(_AppInterceptor());
       editResponse = (_) => null;
       await expectLater(
         dio.get('/posts'),
@@ -440,4 +443,11 @@ class _Login {
   final String password;
 
   Map<String, dynamic> toJson() => {'name': 'ada', 'password': password};
+}
+
+/// Compiles only while an app can still override [onError] like this.
+class _AppInterceptor extends RequestsInspectorInterceptor {
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) =>
+      super.onError(err, handler);
 }

@@ -131,10 +131,7 @@ class RequestsInspectorInterceptor extends Interceptor {
   }
 
   @override
-  Future<void> onError(
-    DioException err,
-    ErrorInterceptorHandler handler,
-  ) async {
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
     if (slowDown(err.response) case final wait?) await wait;
     final receivedTime = DateTime.now();
 
