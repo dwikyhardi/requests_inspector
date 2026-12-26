@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../requests_inspector_plus.dart';
 import 'helpers/graphql_helper.dart';
+import 'helpers/inspector_helper.dart';
 import 'live_viewer/captured_request.dart';
 import 'live_viewer/rules.dart';
 import 'live_viewer/unmask.dart';
@@ -106,13 +107,7 @@ class RequestsInspectorInterceptor extends Interceptor {
     try {
       await work();
     } catch (error, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'requests_inspector_plus',
-        ),
-      );
+      InspectorHelper.reportError(error, stack);
     }
   }
 

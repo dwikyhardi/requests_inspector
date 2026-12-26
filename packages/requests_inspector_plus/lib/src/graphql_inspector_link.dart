@@ -5,6 +5,7 @@ import 'package:gql/language.dart';
 import 'package:graphql/client.dart';
 
 import '../requests_inspector_plus.dart';
+import 'helpers/inspector_helper.dart';
 import 'live_viewer/captured_request.dart';
 import 'live_viewer/rules.dart';
 
@@ -138,7 +139,7 @@ class GraphQLInspectorLink extends Link {
     NextLink? forward,
   ) async* {
     await for (final response in link.request(request, forward)) {
-      InspectorController().addNewRequest(
+      _log(() => InspectorController().addNewRequest(
         RequestDetails(
           requestName: request.operation.operationName ?? 'GraphQL',
           requestMethod: RequestMethod.WS,
@@ -151,7 +152,7 @@ class GraphQLInspectorLink extends Link {
           statusCode: 200,
         ),
         masker: _masker,
-      );
+      ));
       yield response;
     }
   }
@@ -191,7 +192,7 @@ class GraphQLInspectorLink extends Link {
     Map<String, String>? headers,
     dynamic responseBody,
   }) {
-    InspectorController().addNewRequest(
+    _log(() => InspectorController().addNewRequest(
       _capture(request, link).show(
         requestName: request.operation.operationName,
         statusCode: statusCode,
@@ -201,7 +202,15 @@ class GraphQLInspectorLink extends Link {
         receivedTime: DateTime.now(),
         labels: labels,
       ),
-    );
+    ));
+  }
+
+  void _log(void Function() add) {
+    try {
+      add();
+    } catch (error, stack) {
+      InspectorHelper.reportError(error, stack);
+    }
   }
 
   CapturedRequest _capture(Request request, HttpLink link) => CapturedRequest(
