@@ -293,6 +293,8 @@ Widget build(BuildContext context) {
 
 - Second, just enable it from Inspector and it will stop all your requests and responses.
 
+A dialog sends what its fields show: an emptied field means none, and fields you do not touch keep the exact value of your app. Text that can not be read, such as invalid JSON, shows an error and is not sent. Form data is edited as a list, `[{"name": "value"}]`; its files are sent unchanged.
+
 <img src="https://raw.githubusercontent.com/dwikyhardi/requests_inspector/main/images/stopper_feature.gif" width="280"/>
 
 ---

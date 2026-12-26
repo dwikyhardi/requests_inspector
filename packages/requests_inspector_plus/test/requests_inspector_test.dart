@@ -73,7 +73,7 @@ void main() {
           expect(find.byType(ResponseStopperEditorDialog), findsOneWidget);
           _expectHostDialog(tester, navigatorKey, locale, darkMode);
 
-          await tester.enterText(find.byType(TextFormField), '201');
+          await tester.enterText(find.byType(TextFormField).first, '201');
           await tester.enterText(
             find.byWidgetPredicate(
               (widget) =>

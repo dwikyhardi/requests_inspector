@@ -205,8 +205,18 @@ class RequestsInspectorInterceptor extends Interceptor {
     if (edits.containsKey('headers')) {
       next.headers = {...?(edited.headers as Map<String, dynamic>?)};
     }
-    if (edits.containsKey('requestBody')) next.data = edited.body;
+    // Edited GraphQL variables are part of the body too.
+    if (!identical(edited.body, options.data)) next.data = edited.body;
+    _nameAddedBody(options, next);
     return next;
+  }
+
+  /// Dio names the type of a body before the interceptors of the app run, so not
+  /// that of one that was added here. Like Dio, it does not guess for bytes.
+  void _nameAddedBody(RequestOptions options, RequestOptions next) {
+    if (options.data != null || next.data == null || next.data == '') return;
+    if (next.data is List<int> || next.data is Stream) return;
+    next.contentType ??= Headers.jsonContentType;
   }
 
   /// Returns the request to send once the computer had the chance to change
@@ -298,9 +308,10 @@ class RequestsInspectorInterceptor extends Interceptor {
   }
 
   void _replaceHeaders(Response response, dynamic headers) {
+    // A copy, because [headers] can be the map that is cleared here.
+    final next = headers is Map ? {...headers} : const {};
     response.headers.clear();
-    if (headers is! Map) return;
-    headers.forEach((key, value) {
+    next.forEach((key, value) {
       for (final item in value is List ? value : [value]) {
         response.headers.add(key.toString(), item.toString());
       }
@@ -338,7 +349,7 @@ class RequestsInspectorInterceptor extends Interceptor {
     RequestDetails edited,
   ) {
     final isSameUrl = edited.url == shown.url;
-    return options.copyWith(
+    final next = options.copyWith(
       method: edited.requestMethod == shown.requestMethod
           ? options.method
           : edited.requestMethod.name,
@@ -348,6 +359,8 @@ class RequestsInspectorInterceptor extends Interceptor {
       path: isSameUrl ? options.path : _joinQuery(options, shown, edited),
       extra: {...options.extra, _startTimeKey: DateTime.now()},
     );
+    _nameAddedBody(options, next);
+    return next;
   }
 
   /// The Stopper shows the query twice: in the address and as parameters. This

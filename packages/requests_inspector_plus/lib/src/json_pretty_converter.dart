@@ -50,29 +50,14 @@ class JsonPrettyConverter {
 
     text = {
       for (final e in text.entries)
-        if (e.value is Map || e.value is List || e.value is String)
+        if (e.value == null ||
+            e.value is Map ||
+            e.value is List ||
+            e.value is String)
           e.key: e.value
         else
           e.key: convert(e.value),
     };
     return _encoder.convert(text);
   }
-
-  dynamic deconvertFrom(String text, String? oldDataType) {
-    if (oldDataType == null) return null;
-
-    oldDataType = _removeUnderScoreIfExists(oldDataType);
-    try {
-      if (oldDataType.contains('Map')) return jsonDecode(text);
-      if (oldDataType.startsWith('String')) return text;
-      if (oldDataType.startsWith('List')) return jsonDecode(text);
-
-      return null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  String _removeUnderScoreIfExists(String dataTypeName) =>
-      dataTypeName.replaceFirst('_', '');
 }

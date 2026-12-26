@@ -132,6 +132,28 @@ void main() {
       await dio.request('/posts', options: Options(method: 'PROPFIND'));
       expect(network.sent.map((e) => e.method), ['HEAD', 'PROPFIND', 'PUT']);
     });
+
+    test('keeps the parts that the callback of the app left out', () async {
+      edit = (shown) =>
+          RequestDetails(requestMethod: RequestMethod.PUT, url: shown.url);
+      await dio.post(
+        '/posts',
+        data: {'a': 1},
+        options: Options(headers: {'x-a': '1'}),
+      );
+      expect(network.bodies.single, '{"a":1}');
+      expect(network.sent.single.headers['x-a'], '1');
+    });
+
+    test('names the type of an added body only when it is known', () async {
+      edit = (shown) => shown.copyWith(requestBody: {'a': 1});
+      await dio.post('/posts');
+      edit = (shown) => shown.copyWith(requestBody: utf8.encode('bytes'));
+      await dio.post('/posts');
+      expect(network.bodies, ['{"a":1}', 'bytes']);
+      expect(network.sent.first.contentType, Headers.jsonContentType);
+      expect(network.sent.last.contentType, isNull);
+    });
   });
 
   testWidgets('the Stopper shows the real method', (tester) async {
