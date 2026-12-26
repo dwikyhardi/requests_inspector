@@ -401,8 +401,8 @@ test('copied text has no control characters, only tabs and line breaks', async (
     getSelection()!.setBaseAndExtent(rows[0]!, 0, last, last.childNodes.length);
   });
   await page.keyboard.press('ControlOrMeta+C');
-  // A row shows each of its tabs and line breaks as a space.
-  assert.equal(await viewer.clipboard(), 'one[31m two \nthree four five 👩‍💻');
+  // A row draws its tabs and line breaks as spaces, but the text keeps them.
+  assert.equal(await viewer.clipboard(), clean);
 });
 
 test('copying a selection takes the rows that are not drawn, and no breaks of wrapped rows', async () => {
@@ -451,11 +451,13 @@ async function copyRows({ page, clipboard }: Viewer, first: string, last: string
 
 test('copying readable values keeps their line breaks and adds nothing where a row was full', async () => {
   const viewer = await openViewer({ width: 1000, height: 1200 });
-  const url = `https://one.example/${'abcdefghij'.repeat(30)}`, trace = 'line1 of the trace\nline2 of the trace\n\nline4', key = 'k'.repeat(70), value = 'v'.repeat(180);
-  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), JSON.stringify({ start: 1, url, trace, [key]: value, end: 'last' })]);
+  const url = `https://one.example/${'abcdefghij'.repeat(30)}`, trace = 'line1 of the trace\n\tline2 of the trace\n\nline4', key = 'k'.repeat(70), value = 'v'.repeat(180);
+  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), JSON.stringify({ start: 1, url, trace, [key]: value, end: 'last', lines: 'one\r\ntwo' })]);
   await choose(viewer);
   assert.equal(await copyRows(viewer, 'Start', 'last'), `Start 1\nURL ${url}\nTrace ${trace}\nK${key.slice(1)} ${value}\nEnd last`);
-  assert.equal(await copyRows(viewer, 'line2', 'last'), `line2 of the trace\n\nline4\nK${key.slice(1)} ${value}\nEnd last`);
+  assert.equal(await copyRows(viewer, 'line2', 'last'), `\tline2 of the trace\n\nline4\nK${key.slice(1)} ${value}\nEnd last`);
+
+  assert.equal(await copyRows(viewer, 'last', 'two'), 'End last\nLines one\ntwo');
 
   // From inside a value only the value.
   await viewer.page.evaluate(() => {

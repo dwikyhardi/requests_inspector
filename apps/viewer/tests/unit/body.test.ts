@@ -61,6 +61,14 @@ test('search finds text that JSON writes with escapes', () => {
   }
 });
 
+test('search for many backslashes ends in a moment', () => {
+  const found = (count: number) => queryFor(`${'\\'.repeat(count)}"zz`)!.test(`${'\\'.repeat(60)}"`);
+  const start = performance.now();
+  assert.ok(!found(24));
+  assert.ok(performance.now() - start < 1000);
+  assert.ok(queryFor('a\\\\b')!.test(String.raw`{"a":"a\\\\b"}`));
+});
+
 test('search takes a sign in front of a word literally', () => {
   const found = (text: string, query: string) => [...text.matchAll(queryFor(query)!)].map((match) => match[0]);
   assert.deepEqual(found('1 -1 21', '-1'), ['-1']);

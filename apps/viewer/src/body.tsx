@@ -64,7 +64,7 @@ function useMetrics(): Metrics | null {
 
 interface Piece { text: string; className?: string }
 
-/** The label of a row, if it has a place for one, and its value in pieces. What is copied of a row is the same. */
+/** The label of a row, if it has a place for one, and its value in pieces, as they are copied. They are drawn `clean`. */
 function piecesOf(section: Section, layout: RowLayout, row: number): { label: string | null; pieces: Piece[]; isBlock: boolean; isFolded: boolean } {
   const { line, part, label, wrappedValue } = layout.rowAt(row);
   const lines = section.lines;
@@ -74,23 +74,23 @@ function piecesOf(section: Section, layout: RowLayout, row: number): { label: st
   if (section.isReadable) {
     const readable = wrappedValue === null ? readableValue(lines, line) : null;
     const value = wrappedValue ?? (isBlock && !isFolded && !lines.opensList(line) ? '' : readable!.text);
-    pieces.push({ text: clean(value), className: readable?.isQuiet ? 'quiet' : undefined });
-    return { label: lines.length > 1 ? clean(`${label} `) : null, pieces, isBlock, isFolded };
+    pieces.push({ text: value, className: readable?.isQuiet ? 'quiet' : undefined });
+    return { label: lines.length > 1 ? `${label} ` : null, pieces, isBlock, isFolded };
   }
   if (!lines.isJson) {
-    pieces.push({ text: clean(wrappedValue ?? lines.textOf(line)) });
+    pieces.push({ text: wrappedValue ?? lines.textOf(line) });
   } else {
     const { key, value } = lines.splitLine(line);
     const color = colorOf(value);
     if (wrappedValue === null) {
-      if (key !== null) pieces.push({ text: clean(key), className: 'json-key' }, { text: ': ' });
-      pieces.push({ text: clean(value), className: color });
+      if (key !== null) pieces.push({ text: key, className: 'json-key' }, { text: ': ' });
+      pieces.push({ text: value, className: color });
     } else {
       const inKey = Math.min(wrappedValue.length, Math.max(0, (key === null ? 0 : key.length + 2) - layout.startInLine(line, part)));
-      pieces.push({ text: clean(wrappedValue.slice(0, inKey)), className: 'json-key' }, { text: clean(wrappedValue.slice(inKey)), className: color });
+      pieces.push({ text: wrappedValue.slice(0, inKey), className: 'json-key' }, { text: wrappedValue.slice(inKey), className: color });
     }
   }
-  if (isFolded) pieces.push({ text: clean(` ${lines.countChildren(line)} … ${lines.textOf(lines.closingLine(line))}`), className: 'quiet' });
+  if (isFolded) pieces.push({ text: ` ${lines.countChildren(line)} … ${lines.textOf(lines.closingLine(line))}`, className: 'quiet' });
   return { label: null, pieces, isBlock, isFolded };
 }
 
@@ -99,7 +99,7 @@ function colorOf(value: string) {
   return char === 0x22 ? 'json-text' : Number.isNaN(char) || char === 0x7b || char === 0x5b || char === 0x7d || char === 0x5d ? undefined : 'json-other';
 }
 
-/** A row has one line. A tab would also be wider than measured. */
+/** A row is drawn in one line. A tab would also be wider than measured. Each character stays one, so the places of a selection fit the text. */
 const clean = (text: string) => text.replace(/[\n\r\t]/g, ' ');
 
 /** `text` with the matches of the search marked. */
@@ -147,8 +147,8 @@ const BodyRow = memo(function BodyRow({ section, index, layout, row, top, query,
           style={{ left: indent + 1, top: padding + (rowHeight - 18) / 2 }}
         ><Icon name={isFolded ? 'right' : 'down'} /></button>
       )}
-      {label !== null && <span className="body-label value" style={{ width: Math.max(0, layout.labelWidth - indent) }}>{marked(label, query)}</span>}
-      <span className="body-value">{pieces.map((piece, at) => <span key={at} className={`value ${piece.className ?? ''}`}>{marked(piece.text, query)}</span>)}</span>
+      {label !== null && <span className="body-label value" style={{ width: Math.max(0, layout.labelWidth - indent) }}>{marked(clean(label), query)}</span>}
+      <span className="body-value">{pieces.map((piece, at) => <span key={at} className={`value ${piece.className ?? ''}`}>{marked(clean(piece.text), query)}</span>)}</span>
     </div>
   );
 });

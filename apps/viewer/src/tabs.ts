@@ -449,11 +449,13 @@ export function findMatches(sections: readonly Section[], query: RegExp): Sectio
 export function queryFor(text: string): RegExp | null {
   // A sign in front of or behind a word, as in -1, is a part of it.
   const words = text.split(/\s+|(?<=[\p{L}\d])[_-]+(?=[\p{L}\d])/u).filter((word) => word !== '');
-  return words.length ? new RegExp(words.map((word) => word.replace(/[^a-z\d_-]/gi, patternOf)).join('(?:[\\s_-]|\\\\[nrt])*'), 'gi') : null;
+  return words.length ? new RegExp(words.map((word) => word.replace(/\\+|[^a-z\d_-]/gi, patternOf)).join('(?:[\\s_-]|\\\\[nrt])*'), 'gi') : null;
 }
 
 function patternOf(char: string) {
+  // JSON writes each backslash twice. One pattern for all of them: with one for each, a search can take for ever.
+  if (char[0] === '\\') return `\\\\{${char.length},${2 * char.length}}`;
   const codes = [...new Set([char, char.toLowerCase(), char.toUpperCase()])].filter((each) => each.length === 1).map((each) => each.charCodeAt(0).toString(16).padStart(4, '0'));
-  const itself = /[\\/"]/.test(char) ? `\\\\?\\${char}` : /[.*+?^${}()|[\]]/.test(char) ? `\\${char}` : char;
+  const itself = /[/"]/.test(char) ? `\\\\?\\${char}` : /[.*+?^${}()|[\]]/.test(char) ? `\\${char}` : char;
   return `(?:${itself}|\\\\u(?:${codes.join('|')}))`;
 }
