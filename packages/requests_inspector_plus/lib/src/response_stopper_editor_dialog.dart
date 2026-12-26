@@ -4,6 +4,7 @@ import 'package:requests_inspector_plus/requests_inspector_plus.dart';
 
 import 'helpers/editable_text.dart';
 import 'shared_widgets/inspector_dialog_text_field.dart';
+import 'shared_widgets/stopper_dialog_frame.dart';
 
 class ResponseStopperEditorDialog extends StatefulWidget {
   const ResponseStopperEditorDialog({
@@ -20,24 +21,11 @@ class ResponseStopperEditorDialog extends StatefulWidget {
 
 class _ResponseStopperEditorDialogState
     extends State<ResponseStopperEditorDialog> {
-  final _form = GlobalKey<FormState>();
   late int _statusCode;
   dynamic _headers;
   dynamic _responseBody;
 
-  bool get _isDarkMode => InspectorController().isDarkMode;
-
-  Color get _dialogBackgroundColor =>
-      _isDarkMode ? const Color.fromARGB(255, 34, 32, 32) : Colors.white;
-
-  Color get _fieldColor => _isDarkMode
-      ? const Color.fromARGB(255, 19, 19, 19)
-      : const Color.fromARGB(255, 235, 235, 235);
-
-  Color get _foregroundColor => _isDarkMode ? Colors.white : Colors.black;
-
   void _receive() {
-    if (!readFields(_form)) return;
     Navigator.of(context).pop(
       ResponseDetails(
         url: widget.responseDetails.url,
@@ -50,68 +38,17 @@ class _ResponseStopperEditorDialogState
 
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: _isDarkMode
-          ? ThemeData.dark().copyWith(
-              colorScheme: ColorScheme.dark(primary: Colors.grey[800]!),
-            )
-          : ThemeData.light(),
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: AlertDialog(
-          title: const Text(
-            '🕵',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 32.0),
-          ),
-          contentPadding: EdgeInsets.zero,
-          insetPadding: const EdgeInsets.all(16.0),
-          backgroundColor: _dialogBackgroundColor,
-          content: SizedBox(
-            width: MediaQuery.sizeOf(context).width,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _buildBody()),
-                Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        foregroundColor: _foregroundColor),
-                    child: const Text('Receive'),
-                    onPressed: _receive,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody() {
-    return Scrollbar(
-      trackVisibility: true,
-      thumbVisibility: true,
-      // Not a [ListView]: the form reads only the fields that are built.
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Form(
-          key: _form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildStatusCodeField(),
-              const SizedBox(height: 16.0),
-              _buildResponseBodyField(),
-              const SizedBox(height: 16.0),
-              _buildHeadersField(),
-              const SizedBox(height: 8.0),
-            ],
-          ),
-        ),
-      ),
+    return StopperDialogFrame(
+      action: 'Receive',
+      onPressed: _receive,
+      children: [
+        _buildStatusCodeField(),
+        const SizedBox(height: 16.0),
+        _buildResponseBodyField(),
+        const SizedBox(height: 16.0),
+        _buildHeadersField(),
+        const SizedBox(height: 8.0),
+      ],
     );
   }
 
@@ -124,12 +61,12 @@ class _ResponseStopperEditorDialogState
         Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(4.0),
-            color: _fieldColor,
+            color: StopperDialogFrame.fieldColor,
             border: Border.all(color: Colors.grey[600]!),
           ),
           child: TextFormField(
             initialValue: '${widget.responseDetails.statusCode}',
-            style: TextStyle(color: _foregroundColor),
+            style: TextStyle(color: StopperDialogFrame.foregroundColor),
             keyboardType: TextInputType.number,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,

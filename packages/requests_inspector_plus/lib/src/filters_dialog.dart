@@ -66,10 +66,6 @@ class _FiltersDialogState extends State<FiltersDialog> {
           icon: const Icon(Icons.clear_all),
           label: const Text('Clear'),
           onPressed: () {
-            setState(() {
-              _selectedMethod = null;
-              _statusCodeController.clear();
-            });
             InspectorController().clearFilters();
             Navigator.of(context).pop();
           },

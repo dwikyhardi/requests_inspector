@@ -12,10 +12,6 @@ void main() {
         requestMethod: RequestMethod.POST,
         url: 'https://api.example.com/users',
         statusCode: 201,
-        headers: {'content-type': 'application/json'},
-        queryParameters: {'q': 'x'},
-        requestBody: {'name': 'john'},
-        responseBody: {'id': 1},
         sentTime: now,
         receivedTime: now.add(const Duration(milliseconds: 123)),
       );

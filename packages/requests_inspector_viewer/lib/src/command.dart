@@ -90,13 +90,11 @@ Future<int> run(List<String> arguments) async {
     return 70;
   }
   final address = options.option('address');
-  server
-    ..addresses = [
-      ?address,
-      for (final found in await localAddresses())
-        if (found != address) found,
-    ]
-    ..drawQrCode = qrRows;
+  server.addresses = [
+    ?address,
+    for (final found in await localAddresses())
+      if (found != address) found,
+  ];
 
   _printWelcome(server);
   server.onEvent = (message) {

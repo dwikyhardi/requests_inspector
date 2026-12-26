@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
 import 'helpers/graphql_document.dart';
 import 'helpers/search_helper.dart';
-import 'inspector_controller.dart';
+import 'json_tree_view_widget.dart';
 import 'shared_widgets/highlighted_text.dart';
 
 /// Renders a GraphQL query/mutation document as a collapsible tree, mirroring
@@ -88,203 +87,37 @@ class GraphqlTreeView extends StatelessWidget {
         child: HighlightedText(
           text: node.header,
           searchQuery: searchQuery,
-          isDarkMode: _isDarkMode,
           matchIndexOffset: node.headerOffset,
         ),
       );
     }
 
-    return _GqlExpansionTile(
-      titleString: node.header,
+    return TreeExpansionTile(
+      titleString: node.header.isEmpty ? '' : '${node.header} ',
       collapsedCount: node.children!.length,
+      isObject: true,
+      closing: '}',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
       matchIndexOffset: node.headerOffset,
       totalMatches: node.subtreeMatches,
-      closeOffset: node.closeOffset,
       searchQuery: searchQuery,
+      footer: Padding(
+        padding: const EdgeInsets.only(left: 8.0),
+        child: HighlightedText(
+          text: '}',
+          searchQuery: searchQuery,
+          matchIndexOffset: node.closeOffset,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: _isDarkMode ? Colors.white : Colors.black87,
+          ),
+        ),
+      ),
       children: [
         for (final child in node.children!) _buildNode(child),
       ],
-    );
-  }
-}
-
-class _GqlExpansionTile extends StatefulWidget {
-  final String titleString;
-  final List<Widget> children;
-  final bool initiallyExpanded;
-  final int collapsedCount;
-  final bool isDarkMode;
-  final String searchQuery;
-  final int matchIndexOffset;
-  final int totalMatches;
-  final int closeOffset;
-
-  const _GqlExpansionTile({
-    required this.titleString,
-    required this.children,
-    required this.initiallyExpanded,
-    required this.collapsedCount,
-    required this.isDarkMode,
-    required this.searchQuery,
-    required this.matchIndexOffset,
-    required this.totalMatches,
-    required this.closeOffset,
-  });
-
-  @override
-  State<_GqlExpansionTile> createState() => _GqlExpansionTileState();
-}
-
-class _GqlExpansionTileState extends State<_GqlExpansionTile> {
-  late bool _expanded;
-
-  @override
-  void initState() {
-    super.initState();
-    _expanded = widget.initiallyExpanded;
-  }
-
-  @override
-  void didUpdateWidget(_GqlExpansionTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initiallyExpanded != widget.initiallyExpanded) {
-      setState(() => _expanded = widget.initiallyExpanded);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final textColor = widget.isDarkMode ? Colors.white : Colors.black87;
-    final secondaryTextColor =
-        widget.isDarkMode ? Colors.grey.shade400 : Colors.grey.shade600;
-
-    final hasTitle = widget.titleString.isNotEmpty;
-
-    return Selector<InspectorController, int>(
-      selector: (_, controller) => controller.currentMatchIndex,
-      builder: (context, currentMatchIndex, _) {
-        final isActive = currentMatchIndex >= widget.matchIndexOffset &&
-            currentMatchIndex < widget.matchIndexOffset + widget.totalMatches;
-
-        if (isActive && !_expanded) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              setState(() => _expanded = true);
-            }
-          });
-        }
-
-        return Padding(
-          padding: const EdgeInsets.only(left: 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkWell(
-                onTap: () => setState(() => _expanded = !_expanded),
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedRotation(
-                        turns: _expanded ? 0.25 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: Icon(
-                          Icons.arrow_right,
-                          size: 16,
-                          color: secondaryTextColor,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        fit: FlexFit.loose,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              if (hasTitle)
-                                TextSpan(
-                                  text: '${widget.titleString} ',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w500,
-                                    fontSize: 14,
-                                    color: textColor,
-                                  ),
-                                ),
-                              if (_expanded)
-                                TextSpan(
-                                  text: '{',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w500,
-                                    fontSize: 14,
-                                    color: textColor,
-                                  ),
-                                )
-                              else
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: '{',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: textColor,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: widget.collapsedCount.toString(),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: secondaryTextColor,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: '}',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: textColor,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_expanded)
-                Padding(
-                  padding: const EdgeInsets.only(left: 12.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: widget.children,
-                  ),
-                ),
-              if (_expanded)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8.0),
-                  child: HighlightedText(
-                    text: '}',
-                    searchQuery: widget.searchQuery,
-                    isDarkMode: widget.isDarkMode,
-                    matchIndexOffset: widget.closeOffset,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: textColor,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

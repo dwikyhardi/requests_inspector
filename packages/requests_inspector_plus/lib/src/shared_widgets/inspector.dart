@@ -117,166 +117,78 @@ class Inspector extends StatelessWidget {
             onTap: InspectorController().showLiveViewer,
             child: const Text('Show on a computer'),
           ),
-        PopupMenuItem(
-          padding: EdgeInsets.zero,
-          child: InkWell(
-            onTap: InspectorController().toggleInspectorTheme,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16.0,
-                vertical: 8.0,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Dark Mode'),
-                  InspectorOptionSwitch(
-                    value: isDarkMode,
-                    onChanged: (value) =>
-                        InspectorController().toggleInspectorTheme(),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        _buildMenuSwitch(
+          'Dark Mode',
+          (controller) => controller.isDarkMode,
+          InspectorController().toggleInspectorTheme,
         ),
-        // JSON Tree View Toggle
-        PopupMenuItem(
-          padding: EdgeInsets.zero,
-          child: InkWell(
-            onTap: InspectorController().toggleInspectorJsonView,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16.0,
-                vertical: 8.0,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('JSON Tree View'),
-                  Selector<InspectorController, bool>(
-                    selector: (_, controller) => controller.isTreeView,
-                    builder: (context, isTreeView, __) {
-                      return InspectorOptionSwitch(
-                        value: isTreeView,
-                        onChanged: (value) =>
-                            InspectorController().toggleInspectorJsonView(),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
+        _buildMenuSwitch(
+          'JSON Tree View',
+          (controller) => controller.isTreeView,
+          InspectorController().toggleInspectorJsonView,
         ),
-
-        PopupMenuItem(
-          padding: EdgeInsets.zero,
-          child: InkWell(
-            onTap: InspectorController().toggleExpandChildren,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16.0,
-                vertical: 8.0,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Expand Children'),
-                  Selector<InspectorController, bool>(
-                    selector: (_, controller) => controller.expandChildren,
-                    builder: (context, expandChildren, __) {
-                      return InspectorOptionSwitch(
-                        value: expandChildren,
-                        onChanged: (value) =>
-                            InspectorController().toggleExpandChildren(),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
+        _buildMenuSwitch(
+          'Expand Children',
+          (controller) => controller.expandChildren,
+          InspectorController().toggleExpandChildren,
         ),
         if (showStopperDialogsAllowed()) ...[
-          PopupMenuItem(
-            padding: EdgeInsets.zero,
-            // Remove default padding for InkWell to fill
-            child: InkWell(
-              onTap: () {
-                showDialog<void>(
-                  context: context,
-                  builder: (context) => StopperFiltersDialog(
-                    isDarkMode: isDarkMode,
-                    stopperType: StopperType.request,
-                  ),
-                );
-              },
-              child: Selector<InspectorController, bool>(
-                selector: (_, inspectorController) =>
-                    inspectorController.requestStopperEnabled,
-                builder: (context, requestStopperEnabled, _) => Padding(
-                  // Add padding back for content
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0,
-                    vertical: 8.0,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Requests Stopper'),
-                      InspectorOptionSwitch(
-                        value: requestStopperEnabled,
-                        onChanged: (value) {
-                          InspectorController().requestStopperEnabled = value;
-                        },
-                      ),
-                    ],
-                  ),
-                ),
+          _buildMenuSwitch(
+            'Requests Stopper',
+            (controller) => controller.requestStopperEnabled,
+            () => showDialog<void>(
+              context: context,
+              builder: (context) => StopperFiltersDialog(
+                isDarkMode: isDarkMode,
+                stopperType: StopperType.request,
               ),
             ),
+            (value) => InspectorController().requestStopperEnabled = value,
           ),
-          PopupMenuItem(
-            padding: EdgeInsets.zero,
-            // Remove default padding for InkWell to fill
-            child: InkWell(
-              onTap: () {
-                showDialog<void>(
-                  context: context,
-                  builder: (context) => StopperFiltersDialog(
-                    isDarkMode: isDarkMode,
-                    stopperType: StopperType.response,
-                  ),
-                );
-              },
-              child: Selector<InspectorController, bool>(
-                selector: (_, inspectorController) =>
-                    inspectorController.responseStopperEnabled,
-                builder: (context, responseStopperEnabled, _) => Padding(
-                  // Add padding back for content
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0,
-                    vertical: 8.0,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Responses Stopper'),
-                      InspectorOptionSwitch(
-                        value: responseStopperEnabled,
-                        onChanged: (value) {
-                          InspectorController().responseStopperEnabled = value;
-                        },
-                      ),
-                    ],
-                  ),
-                ),
+          _buildMenuSwitch(
+            'Responses Stopper',
+            (controller) => controller.responseStopperEnabled,
+            () => showDialog<void>(
+              context: context,
+              builder: (context) => StopperFiltersDialog(
+                isDarkMode: isDarkMode,
+                stopperType: StopperType.response,
               ),
             ),
+            (value) => InspectorController().responseStopperEnabled = value,
           ),
         ],
       ],
+    );
+  }
+
+  PopupMenuItem<dynamic> _buildMenuSwitch(
+    String label,
+    bool Function(InspectorController controller) valueOf,
+    VoidCallback onTap, [
+    ValueChanged<bool>? onChanged,
+  ]) {
+    return PopupMenuItem(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(label),
+              Selector<InspectorController, bool>(
+                selector: (_, controller) => valueOf(controller),
+                builder: (_, value, _) => InspectorOptionSwitch(
+                  value: value,
+                  onChanged: onChanged ?? (_) => onTap(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -646,7 +558,6 @@ class __SearchFieldState extends State<_SearchField> {
                 icon: const Icon(Icons.clear),
                 onPressed: () {
                   InspectorController().clearSearch();
-                  _controller.clear();
                 },
               ),
             Selector<InspectorController, bool>(

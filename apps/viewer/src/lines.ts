@@ -112,7 +112,7 @@ export class Lines {
 
   /** The formatted text, to copy. */
   format(): string {
-    if (!this.isJson && this.#depths.every((depth) => depth === 0)) return this.text;
+    if (!this.isJson) return this.text;
     const formatted: string[] = [];
     for (let i = 0; i < this.length; i++) formatted.push('  '.repeat(this.#depths[i]!) + this.formatLine(i));
     return formatted.join('\n');

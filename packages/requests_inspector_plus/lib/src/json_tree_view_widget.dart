@@ -25,14 +25,11 @@ class JsonTreeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      scrollDirection: Axis.vertical,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: _buildNode(
-          data,
-          currentOffset: matchIndexOffset,
-          isRoot: true,
-        ),
+      scrollDirection: Axis.horizontal,
+      child: _buildNode(
+        data,
+        currentOffset: matchIndexOffset,
+        isRoot: true,
       ),
     );
   }
@@ -95,11 +92,12 @@ class JsonTreeView extends StatelessWidget {
 
     final totalMatches = countMatches(map, searchQuery, key: keyName);
 
-    return _CustomExpansionTile(
+    return TreeExpansionTile(
       titleString: _buildTitleString(keyName),
       children: children,
       collapsedCount: map.length,
       isObject: true,
+      closing: '} ,',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
       matchIndexOffset: currentOffset,
@@ -131,11 +129,12 @@ class JsonTreeView extends StatelessWidget {
 
     final totalMatches = countMatches(list, searchQuery, key: keyName);
 
-    return _CustomExpansionTile(
+    return TreeExpansionTile(
       titleString: _buildTitleString(keyName),
       children: children,
       collapsedCount: list.length,
       isObject: false,
+      closing: '] ,',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
       matchIndexOffset: currentOffset,
@@ -176,11 +175,12 @@ class JsonTreeView extends StatelessWidget {
 
     final totalMatches = countMatches(formData, searchQuery, key: keyName);
 
-    return _CustomExpansionTile(
+    return TreeExpansionTile(
       titleString: _buildTitleString(keyName),
       children: children,
       collapsedCount: length,
       isObject: true,
+      closing: '} ,',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
       matchIndexOffset: currentOffset,
@@ -312,7 +312,6 @@ class JsonTreeView extends StatelessWidget {
       child: HighlightedText(
         spans: spans,
         searchQuery: searchQuery,
-        isDarkMode: _isDarkMode,
         matchIndexOffset: currentOffset,
       ),
     );
@@ -333,24 +332,33 @@ class JsonTreeView extends StatelessWidget {
   }
 }
 
-class _CustomExpansionTile extends StatefulWidget {
+class TreeExpansionTile extends StatefulWidget {
   final String titleString;
   final List<Widget> children;
   final bool initiallyExpanded;
   final int collapsedCount;
   final bool isObject;
+
+  /// Shown after the count while the node is collapsed.
+  final String closing;
+
+  /// Shown below the children, outside their indent.
+  final Widget? footer;
   final bool isDarkMode;
 
   final int matchIndexOffset;
   final int totalMatches;
   final String searchQuery;
 
-  const _CustomExpansionTile({
+  const TreeExpansionTile({
+    super.key,
     required this.titleString,
     required this.children,
     required this.initiallyExpanded,
     required this.collapsedCount,
     required this.isObject,
+    required this.closing,
+    this.footer,
     required this.isDarkMode,
     required this.matchIndexOffset,
     required this.totalMatches,
@@ -358,10 +366,10 @@ class _CustomExpansionTile extends StatefulWidget {
   });
 
   @override
-  State<_CustomExpansionTile> createState() => _CustomExpansionTileState();
+  State<TreeExpansionTile> createState() => _TreeExpansionTileState();
 }
 
-class _CustomExpansionTileState extends State<_CustomExpansionTile> {
+class _TreeExpansionTileState extends State<TreeExpansionTile> {
   late bool _expanded;
 
   @override
@@ -371,7 +379,7 @@ class _CustomExpansionTileState extends State<_CustomExpansionTile> {
   }
 
   @override
-  void didUpdateWidget(_CustomExpansionTile oldWidget) {
+  void didUpdateWidget(TreeExpansionTile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initiallyExpanded != widget.initiallyExpanded) {
       setState(() => _expanded = widget.initiallyExpanded);
@@ -441,6 +449,7 @@ class _CustomExpansionTileState extends State<_CustomExpansionTile> {
                   children: widget.children,
                 ),
               ),
+            if (_expanded && widget.footer != null) widget.footer!,
           ],
         );
       },
@@ -462,7 +471,7 @@ class _CustomExpansionTileState extends State<_CustomExpansionTile> {
           text: widget.collapsedCount.toString(),
           style: TextStyle(fontSize: 14, color: secondaryTextColor),
         ),
-        TextSpan(text: widget.isObject ? '} ,' : '] ,', style: titleStyle),
+        TextSpan(text: widget.closing, style: titleStyle),
       ],
     ];
 
@@ -478,7 +487,6 @@ class _CustomExpansionTileState extends State<_CustomExpansionTile> {
             child: HighlightedText(
               text: widget.titleString,
               searchQuery: widget.searchQuery,
-              isDarkMode: widget.isDarkMode,
               matchIndexOffset: widget.matchIndexOffset,
               style: titleStyle,
             ),

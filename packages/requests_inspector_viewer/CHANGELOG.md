@@ -1,3 +1,8 @@
+## Unreleased
+
+- A name with capitals that a loaded rules file allows for a redirect can be
+  unchecked.
+
 ## 0.1.0
 
 First version. The page is a plain web page made with React, so the command

@@ -127,7 +127,6 @@ class RequestDetailsPage extends StatelessWidget {
                   request.receivedTime,
                   request.url,
                   searchQuery: query,
-                  isDarkMode: state.isDarkMode,
                 ),
               ],
             ),
@@ -228,11 +227,9 @@ class RequestDetailsPage extends StatelessWidget {
                 horizontal: 16,
                 vertical: 10,
               ),
-              childrenPadding: const EdgeInsets.symmetric(
-                horizontal: 20,
-                vertical: 8,
-              ),
+              childrenPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               expandedAlignment: Alignment.topLeft,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
               title: Row(
                 children: [
                   Expanded(
@@ -255,16 +252,7 @@ class RequestDetailsPage extends StatelessWidget {
                   ),
                 ],
               ),
-              children: [
-                Container(
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: children,
-                  ),
-                ),
-              ],
+              children: children,
             ),
           ),
         ),
@@ -277,7 +265,6 @@ class RequestDetailsPage extends StatelessWidget {
     DateTime? receivedTime,
     String url, {
     required String searchQuery,
-    required bool isDarkMode,
   }) {
     // Reuse the scanner's builder so the rendered text is identical to the text
     // its match count was computed from (keeping the offsets aligned).
@@ -292,7 +279,6 @@ class RequestDetailsPage extends StatelessWidget {
       child: HighlightedText(
         text: text,
         searchQuery: searchQuery,
-        isDarkMode: isDarkMode,
         style: const TextStyle(fontSize: 16.0),
       ),
     );
@@ -324,33 +310,11 @@ class RequestDetailsPage extends StatelessWidget {
     }
 
     // Otherwise it is rendered as plain (line-by-line) highlighted text.
-    final lines = query.split('\n');
-    final children = <Widget>[];
-    var currentOffset = matchIndexOffset;
-
-    for (final line in lines) {
-      final matchesCount =
-          SearchHelper.findMatches(text: line, query: searchQuery).length;
-
-      children.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 1.0),
-          child: HighlightedText(
-            text: line,
-            searchQuery: searchQuery,
-            isDarkMode: isDarkMode,
-            matchIndexOffset: currentOffset,
-          ),
-        ),
-      );
-
-      currentOffset += matchesCount;
-    }
-
     return [
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
+      _buildSelectableText(
+        query,
+        searchQuery: searchQuery,
+        matchIndexOffset: matchIndexOffset,
       ),
     ];
   }
@@ -373,35 +337,19 @@ class RequestDetailsPage extends StatelessWidget {
               expandChildren: expandChildren,
             )
           : _buildSelectableText(
-              data,
+              JsonPrettyConverter().convert(data),
               searchQuery: searchQuery,
-              isDarkMode: isDarkMode,
               matchIndexOffset: matchIndexOffset,
             ),
     ];
   }
 
   Widget _buildSelectableText(
-    dynamic text, {
+    String text, {
     required String searchQuery,
-    required bool isDarkMode,
     required int matchIndexOffset,
   }) {
-    final prettyprint = JsonPrettyConverter().convert(text);
-    final lines = prettyprint.split('\n');
-
-    // If only one line, return as before (optimization)
-    if (lines.length == 1) {
-      return Padding(
-        padding: const EdgeInsets.all(6.0),
-        child: HighlightedText(
-          text: prettyprint,
-          searchQuery: searchQuery,
-          isDarkMode: isDarkMode,
-          matchIndexOffset: matchIndexOffset,
-        ),
-      );
-    }
+    final lines = text.split('\n');
 
     // If multiple lines, build a specific widget for each line so we can scroll to them
     final children = <Widget>[];
@@ -417,7 +365,6 @@ class RequestDetailsPage extends StatelessWidget {
           child: HighlightedText(
             text: line,
             searchQuery: searchQuery,
-            isDarkMode: isDarkMode,
             matchIndexOffset: currentOffset,
           ),
         ),

@@ -256,10 +256,7 @@ function RedirectFields({ rule, fields, change, example, source }: FieldsProps) 
   }, [method, address, operation, unnamedGraphQL, to, removePrefix, allowed, allowUnchecked]);
 
   const found = foundNamesOf(allowed, preview.data?.removed ?? {});
-  const allow = (name: string, isAllowed: boolean) => {
-    const lower = name.toLowerCase();
-    change({ allowed: isAllowed ? [...allowed.filter((other) => other !== lower), lower] : allowed.filter((other) => other !== lower) });
-  };
+  const allow = (name: string, isAllowed: boolean) => change({ allowed: isAllowed ? [...allowed, name] : allowed.filter((other) => other !== name) });
   const { data } = preview;
   return (
     <>
