@@ -87,6 +87,7 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
+                inputFormatters: statusCodeFormatters,
                 keyboardType: TextInputType.number,
               ),
           ],

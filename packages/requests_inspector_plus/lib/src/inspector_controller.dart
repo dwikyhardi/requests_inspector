@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:requests_inspector_plus/src/shake.dart';
 import 'package:requests_inspector_plus/src/stopper_filter.dart';
@@ -38,8 +39,13 @@ class InspectorController extends ChangeNotifier {
     bool defaultExpandChildren = true,
     bool defaultIsDarkMode = true,
     bool liveViewer = !kReleaseMode,
-  }) =>
-      _singleton ??= InspectorController._internal(
+  }) {
+    final isNew = _singleton == null;
+    final controller = _singleton ??= InspectorController._();
+    // The interceptor of a request before `runApp` asks for the controller too,
+    // and must not decide that it stays off.
+    if (isNew || enabled && !controller._enabled) {
+      controller._setUp(
         enabled: enabled,
         showInspectorOn: showInspectorOn,
         onStoppingRequest: onStoppingRequest,
@@ -49,23 +55,31 @@ class InspectorController extends ChangeNotifier {
         defaultIsDarkMode: defaultIsDarkMode,
         liveViewer: liveViewer,
       );
+    }
+    return controller;
+  }
 
-  InspectorController._internal({
+  InspectorController._();
+
+  void _setUp({
     required bool enabled,
     required ShowInspectorOn showInspectorOn,
-    StoppingRequestCallback? onStoppingRequest,
-    StoppingResponseCallback? onStoppingResponse,
+    required StoppingRequestCallback? onStoppingRequest,
+    required StoppingResponseCallback? onStoppingResponse,
     required bool defaultTreeViewEnabled,
     required bool defaultExpandChildren,
     required bool defaultIsDarkMode,
     required bool liveViewer,
-  })  : _enabled = enabled,
-        _onStoppingRequest = onStoppingRequest,
-        _isTreeView = defaultTreeViewEnabled,
-        _expandChildren = defaultExpandChildren,
-        _isDarkMode = defaultIsDarkMode,
-        _isLiveViewerAllowed = enabled && liveViewer,
-        _onStoppingResponse = onStoppingResponse {
+  }) {
+    _enabled = enabled;
+    _onStoppingRequest = onStoppingRequest;
+    _onStoppingResponse = onStoppingResponse;
+    _isTreeView = defaultTreeViewEnabled;
+    _expandChildren = defaultExpandChildren;
+    _isDarkMode = defaultIsDarkMode;
+    _isLiveViewerAllowed = enabled && liveViewer;
+    // One that was made while the inspector was off can never connect.
+    _liveViewer = null;
     if (_enabled &&
         (showInspectorOn == ShowInspectorOn.Shaking ||
             showInspectorOn == ShowInspectorOn.Both)) {
@@ -78,8 +92,8 @@ class InspectorController extends ChangeNotifier {
 
   static InspectorController? _singleton;
 
-  final bool _enabled;
-  final bool _isLiveViewerAllowed;
+  bool _enabled = false;
+  bool _isLiveViewerAllowed = false;
   ShakeDetector? _shakeDetector;
   StoppingRequestCallback? _onStoppingRequest;
   StoppingResponseCallback? _onStoppingResponse;
@@ -89,11 +103,12 @@ class InspectorController extends ChangeNotifier {
 
   /// Shows this traffic on a computer that runs `requests_inspector_viewer`.
   /// Off until the person connects.
-  late final LiveViewer liveViewer = LiveViewer(
+  LiveViewer get liveViewer => _liveViewer ??= LiveViewer(
     isAllowed: _isLiveViewerAllowed,
     onSentAgain: addNewRequest,
     pairingFile: _pairingFile(),
   );
+  LiveViewer? _liveViewer;
 
   /// In the folder for caches of this app: it stays when the app stops and is
   /// not part of a backup. Only a phone gives each app its own.
@@ -107,15 +122,18 @@ class InspectorController extends ChangeNotifier {
     return File('$folder/requests_inspector_viewer.json');
   }
 
-  _LinkObserver? _linkObserver;
+  _SystemObserver? _systemObserver;
 
-  /// Opens [showLiveViewer] when the system gives the app a link of the viewer.
-  /// Called before the app is built, so that its navigation does not get it.
+  /// Opens [showLiveViewer] when the system gives the app a link of the viewer,
+  /// and lets the back button close the inspector. Called before the app is
+  /// built, so that its navigation does not get them.
   @internal
   void listenForLinks() {
-    if (!_isLiveViewerAllowed || _linkObserver != null) return;
+    if (!_enabled || _systemObserver != null) return;
     final binding = WidgetsBinding.instance;
-    binding.addObserver(_linkObserver = _LinkObserver());
+    binding.addObserver(_systemObserver = _SystemObserver());
+    currentPage.addListener(_receiveBack);
+    if (!_isLiveViewerAllowed) return;
     final initial = Uri.tryParse(binding.platformDispatcher.defaultRouteName);
     if (initial?.scheme == LiveViewer.linkScheme) {
       showLiveViewer(link: '$initial');
@@ -141,9 +159,9 @@ class InspectorController extends ChangeNotifier {
   int _selectedTab = 0;
   bool _requestStopperEnabled = false;
   bool _responseStopperEnabled = false;
-  bool _isDarkMode;
-  bool _isTreeView;
-  bool _expandChildren;
+  late bool _isDarkMode;
+  late bool _isTreeView;
+  late bool _expandChildren;
 
   final _requestsList = <RequestDetails>[];
   RequestDetails? _selectedRequest;
@@ -356,6 +374,24 @@ class InspectorController extends ChangeNotifier {
 
   void hideInspector() => currentPage.value = 0;
 
+  @internal
+  final inspectorNavigatorKey = GlobalKey<NavigatorState>();
+
+  /// Closes the dialog or menu on top of the inspector, or else the inspector.
+  /// Returns whether it was open.
+  @internal
+  Future<bool> goBack() async {
+    if (currentPage.value == 0) return false;
+    final navigator = inspectorNavigatorKey.currentState;
+    if (navigator == null || !await navigator.maybePop()) hideInspector();
+    return true;
+  }
+
+  /// Android leaves the app without asking when the app has nothing to pop.
+  void _receiveBack() {
+    if (currentPage.value == 1) SystemNavigator.setFrameworkHandlesBack(true);
+  }
+
   /// Opens the screen that connects to a computer.
   ///
   /// Pass the [link] of the viewer's QR code to fill in the address and the
@@ -449,7 +485,7 @@ class InspectorController extends ChangeNotifier {
   @override
   void dispose() {
     _shakeDetector?.stopListening();
-    if (_linkObserver case final observer?) {
+    if (_systemObserver case final observer?) {
       WidgetsBinding.instance.removeObserver(observer);
     }
     liveViewer.dispose();
@@ -483,12 +519,10 @@ class InspectorController extends ChangeNotifier {
   Future<ResponseDetails?> editResponse(ResponseDetails responseDetails) {
     if (!_enabled || _onStoppingResponse == null) return Future.value(null);
 
-    if (!['Map', 'String', 'List'].any(
-      (e) => responseDetails.responseBody.runtimeType
-          .toString()
-          .replaceFirst('_', '')
-          .startsWith(e),
-    )) return Future.value(null);
+    final body = responseDetails.responseBody;
+    if (body is! Map && body is! List && body is! String || body is Uint8List) {
+      return Future.value(null);
+    }
 
     return _onStoppingResponse!(responseDetails);
   }
@@ -569,11 +603,16 @@ class InspectorController extends ChangeNotifier {
   }
 }
 
-class _LinkObserver with WidgetsBindingObserver {
+class _SystemObserver with WidgetsBindingObserver {
+  @override
+  Future<bool> didPopRoute() => InspectorController().goBack();
+
   @override
   Future<bool> didPushRouteInformation(RouteInformation information) async {
-    if (information.uri.scheme != LiveViewer.linkScheme) return false;
-    InspectorController().showLiveViewer(link: '${information.uri}');
+    final controller = InspectorController();
+    if (!controller._isLiveViewerAllowed ||
+        information.uri.scheme != LiveViewer.linkScheme) return false;
+    controller.showLiveViewer(link: '${information.uri}');
     return true;
   }
 }

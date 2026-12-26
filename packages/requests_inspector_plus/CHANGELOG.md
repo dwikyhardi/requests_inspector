@@ -31,6 +31,15 @@
   - The brace of a GraphQL block is highlighted, as it is counted.
   - **Run** counts the matches of the new response.
   - The field keeps its text when you change the tab, and the keyboard opens each time.
+- Responses that Dio turns into errors, such as status 404, can be stopped too, in the app and from the computer. With an edited status that your app accepts, it gets a response, otherwise the error with the edited values.
+- The response Stopper works in web builds.
+- A request that is sent before `RequestsInspector` is built no longer keeps the inspector off.
+- The system back button closes a dialog of the inspector and then the inspector, and no longer a hidden page of your app.
+- A request without an answer (status 0) is red, not green.
+- **Run** says why a request can not be sent again, and may finish after you left the page.
+- A WebSocket message can be shared.
+- One more shake no longer opens the inspector again after you closed it, and a phone without the sensor reports no error.
+- The status filter of the response Stopper takes only digits. Before, other text turned the filter off and stopped everything.
 
 ## 1.2.0
 

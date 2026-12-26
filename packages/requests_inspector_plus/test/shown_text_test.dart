@@ -28,7 +28,10 @@ void main() {
 
     test('form data has every field and file', () {
       final form = FormData()
-        ..fields.addAll(const [MapEntry('tags', 'one'), MapEntry('tags', 'two')])
+        ..fields.addAll(const [
+          MapEntry('tags', 'one'),
+          MapEntry('tags', 'two'),
+        ])
         ..files.addAll([
           for (final name in ['a.txt', 'b.txt'])
             MapEntry('tags', MultipartFile.fromString('x', filename: name)),
@@ -181,7 +184,10 @@ void main() {
         requestBody: FormData()
           ..files.addAll([
             for (final size in [10, 1900])
-              MapEntry('f', MultipartFile.fromString('x' * size, filename: 'a')),
+              MapEntry(
+                'f',
+                MultipartFile.fromString('x' * size, filename: 'a'),
+              ),
           ]),
       );
       final shown = await expand(tester, 'Request Body (Form Data)');
