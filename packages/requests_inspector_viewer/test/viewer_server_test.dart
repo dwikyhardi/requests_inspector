@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:requests_inspector_viewer/src/certificate.dart';
+import 'package:requests_inspector_viewer/src/command.dart';
 import 'package:requests_inspector_viewer/src/memory.dart';
 import 'package:requests_inspector_viewer/src/qr_code.dart';
 import 'package:requests_inspector_viewer/src/store.dart';
@@ -65,6 +66,225 @@ void main() {
     expect(status, 200);
     return (jsonDecode(body) as Map)['token'] as String;
   }
+
+  /// A phone that says [name]. With [token] it paired before.
+  Future<(WebSocket, Stream<dynamic>)> connectPhone(
+    String token, {
+    String name = 'Phone',
+    String appRun = 'run',
+  }) async {
+    final phone = await WebSocket.connect(
+      onPhone('/live').replace(scheme: 'wss').toString(),
+      headers: {
+        'authorization': 'Bearer $token',
+        'x-name': name,
+        'x-app-run': appRun,
+      },
+      customClient: client,
+    );
+    addTearDown(phone.close);
+    phone.add('{"t":"state","control":true,"pause":{},"rules":[]}');
+    return (phone, phone.asBroadcastStream());
+  }
+
+  Future<(WebSocket, List<Map<String, dynamic>>)> connectPage() async {
+    final page = await WebSocket.connect(
+      onPage('/api/live').replace(scheme: 'ws').toString(),
+      headers: {'origin': 'http://127.0.0.1:${server.pagePort}'},
+    );
+    addTearDown(page.close);
+    final messages = <Map<String, dynamic>>[];
+    page.listen(
+      (message) => messages.add(jsonDecode('$message') as Map<String, dynamic>),
+    );
+    return (page, messages);
+  }
+
+  List<Object?> sourceNames(List<Map<String, dynamic>> messages) => [
+    for (final source
+        in messages.lastWhere((message) => message['t'] == 'sources')['items']
+            as List)
+      (source as Map)['name'],
+  ];
+
+  Map<String, dynamic>? resultOf(List<Map<String, dynamic>> messages) =>
+      messages.where((message) => message['t'] == 'result').firstOrNull;
+
+  Uint8List requestFrame(
+    int number, {
+    String t = 'request',
+    String response = 'null',
+    bool onPhone = false,
+  }) => utf8.encode(
+    '${jsonEncode({
+      't': t,
+      'number': number,
+      'summary': {
+        if (onPhone) 'onPhone': ['responseBody'],
+      },
+    })}\nnull\nnull\nnull\nnull\nnull\n$response',
+  );
+
+  test('says what it can do when a phone connects', () async {
+    final (phone, _) = await connectPhone(await pair());
+    await phone.close();
+    final (_, messages) = await connectPhone(await pair());
+    final hello = jsonDecode('${await messages.first}') as Map;
+    expect(hello['watched'], isFalse);
+    expect(hello['bodies'], isTrue);
+    expect(hello['zlib'], isTrue);
+  });
+
+  group('when a phone comes back before its old connection ended', () {
+    late String token;
+    late Stream<dynamic> messages;
+    late WebSocket page;
+    late List<Map<String, dynamic>> shown;
+
+    setUp(() async {
+      token = await pair();
+      final (phone, first) = await connectPhone(token);
+      (page, shown) = await connectPage();
+      messages = first;
+      phone.add(requestFrame(1, onPhone: true));
+      await until(() => '$shown'.contains('onPhone: [responseBody]'));
+    });
+
+    test('a command that was lost is answered', () async {
+      page.add('{"t":"send","id":1,"command":"c"}');
+      await messages.firstWhere((message) => '$message'.contains('"send"'));
+      await connectPhone(token);
+      await until(() => resultOf(shown) != null);
+      expect(resultOf(shown)!['error'], contains('disconnected before'));
+    });
+
+    test('a body is asked for again', () async {
+      final opened = send('GET', onPage('/api/requests/1'));
+      await messages.firstWhere((message) => '$message'.contains('"body"'));
+      final (phone, second) = await connectPhone(token);
+      await second.firstWhere((message) => '$message'.contains('"body"'));
+      phone.add(requestFrame(1, t: 'body', response: '"large"'));
+      final (status, parts) = await opened;
+      expect(status, 200);
+      expect(parts, endsWith('"large"'));
+    });
+
+    test('only the body that a page waits for is asked for again', () async {
+      server.bodyTimeout = const Duration(milliseconds: 50);
+      expect((await send('GET', onPage('/api/requests/1'))).$1, 504);
+      server.bodyTimeout = const Duration(seconds: 20);
+      final (phone, second) = await connectPhone(token);
+      final asked = <String>[];
+      second.listen((message) {
+        if ('$message'.contains('"body"')) asked.add('$message');
+      });
+      phone.add(requestFrame(2));
+      await until(() => '$shown'.contains('id: 2'));
+      expect(asked, isEmpty);
+
+      final opened = send('GET', onPage('/api/requests/1'));
+      await until(() => asked.length == 1);
+      phone.add(requestFrame(1, t: 'body', response: '"large"'));
+      expect((await opened).$2, endsWith('"large"'));
+    });
+
+    test('a body of the app before its restart is gone', () async {
+      final opened = send('GET', onPage('/api/requests/1'));
+      await messages.firstWhere((message) => '$message'.contains('"body"'));
+      await connectPhone(token, appRun: 'other');
+      expect((await opened).$1, 410);
+    });
+  });
+
+  test('stopping while a page waits for the phone is quiet', () async {
+    final (phone, messages) = await connectPhone(await pair());
+    final (page, shown) = await connectPage();
+    phone.add(requestFrame(1));
+    await until(() => '$shown'.contains('entries'));
+    page.add('{"t":"send","id":1,"command":"c"}');
+    await messages.firstWhere((message) => '$message'.contains('"send"'));
+    await server.close();
+    // The phone leaves after the page.
+    await phone.close();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  });
+
+  test(
+    'phones with the same name stay apart, also in a saved session',
+    () async {
+      final (_, shown) = await connectPage();
+      for (var i = 0; i < 2; i++) {
+        final (phone, _) = await connectPhone(await pair(), name: 'Ada');
+        phone.add(requestFrame(1));
+        await until(() => '$shown'.contains('id: ${i + 1}, source'));
+        phone.add('{"t":"bye"}');
+        await phone.close();
+        await until(
+          () => !'${shown.lastWhere((message) => message['t'] == 'sources')}'
+              .contains('isPhone'),
+        );
+      }
+      expect(sourceNames(shown), ['Ada', 'Ada 2']);
+
+      Future<void> reopen() async {
+        final saved = await send('GET', onPage('/api/session'));
+        final request = await client.postUrl(onPage('/api/session'));
+        request.write(saved.$2);
+        expect((await request.close()).statusCode, 200);
+      }
+
+      await reopen();
+      await until(() => sourceNames(shown).length == 4);
+      expect(sourceNames(shown).skip(2), ['Ada (opened)', 'Ada 2 (opened)']);
+      await reopen();
+      await until(() => sourceNames(shown).length == 8);
+      expect(sourceNames(shown).skip(4), [
+        'Ada (opened) 2',
+        'Ada 2 (opened) 2',
+        'Ada (opened) 3',
+        'Ada 2 (opened) 3',
+      ]);
+    },
+  );
+
+  test('a phone that pairs again keeps its name and its requests', () async {
+    final token = await pair();
+    final (phone, _) = await connectPhone(token);
+    final (_, shown) = await connectPage();
+    phone.add(requestFrame(1));
+    await until(() => '$shown'.contains('id: 1, source'));
+    final (status, _) = await send(
+      'POST',
+      onPhone('/pair'),
+      body: {...pairBody(), 'previous': token},
+    );
+    expect(status, 200);
+    await until(() => '${shown.last}'.contains('known'));
+    expect(sourceNames(shown), ['Phone']);
+  });
+
+  test('a number that would be rounded is refused, others are not', () async {
+    final (phone, messages) = await connectPhone(await pair());
+    final (page, shown) = await connectPage();
+    phone.add(requestFrame(1));
+    await until(() => '$shown'.contains('id: 1, source'));
+    void edit(String json) => page.add(
+      jsonEncode({
+        't': 'send',
+        'id': 1,
+        'command': 'c',
+        'edits': {'requestBody': json},
+      }),
+    );
+    edit('{"n": [-12345678901234567890]}');
+    await until(() => resultOf(shown) != null);
+    expect(resultOf(shown)!['error'], contains('-12345678901234567890'));
+    edit(r'{"n":9223372036854775807,"t":"\"12345678901234567890","d":1.5e30}');
+    final sent = await messages.firstWhere(
+      (message) => '$message'.contains('"send"'),
+    );
+    expect(sent, contains('9223372036854775807'));
+  });
 
   group('page', () {
     test('is served with headers that keep it local', () async {
@@ -241,6 +461,44 @@ void main() {
         memory.phones.map((phone) => phone.name),
         isNot(contains('Phone 1')),
       );
+    });
+
+    test('a file that can not be read is never replaced', () {
+      Memory.open(file).add(phone(1));
+      final whole = file.readAsStringSync();
+      for (final text in ['{"key": ', '{}', '[]']) {
+        file.writeAsStringSync(text);
+        final memory = Memory.open(file)..add(phone(2));
+        expect(memory.error, contains('--forget-phones'));
+        // The error of a JSON decoder shows a part of the file, and so the key.
+        expect(memory.error, isNot(contains('{')));
+        expect(file.readAsStringSync(), text);
+      }
+      if (!Platform.isWindows) {
+        file.writeAsStringSync(whole);
+        Process.runSync('chmod', ['000', file.path]);
+        final memory = Memory.open(file)..add(phone(2));
+        expect(memory.error, isNotNull);
+        Process.runSync('chmod', ['600', file.path]);
+        expect(file.readAsStringSync(), whole);
+      }
+    });
+
+    test('a running viewer does not bring back what another one forgot', () {
+      final running = Memory.open(file)..add(phone(1));
+      final next = Memory.open(file, forgetsAll: true);
+      expect(next.phones, isEmpty);
+      expect(next.error, isNull);
+      running.add(phone(2));
+      expect(running.error, contains('another viewer'));
+      next.add(phone(3));
+      final saved = Memory.open(file);
+      expect(saved.certificate.fingerprint, next.certificate.fingerprint);
+      expect(saved.phones.map((phone) => phone.name), ['Phone 3']);
+      // A damaged file can be replaced too.
+      file.writeAsStringSync('{');
+      expect(Memory.open(file, forgetsAll: true).error, isNull);
+      expect(Memory.open(file).error, isNull);
     });
 
     test('starts again when the file is damaged or can not be written', () {
@@ -456,6 +714,30 @@ void main() {
       },
     );
 
+    test('that comes too late is kept, and not asked for twice', () async {
+      server.bodyTimeout = const Duration(milliseconds: 100);
+      final asked = messages
+          .where((message) => '$message'.contains('"body"'))
+          .toList();
+      phone.add(frame('request', 1, 'null'));
+      await messages.firstWhere((message) => '$message'.contains('received'));
+      expect((await open(1)).$1, 504);
+      final again = open(1);
+      phone.add(frame('body', 1, '"late"'));
+      expect(await again, (200, '{"a":"b"}\nnull\nnull\nnull\nnull\n"late"'));
+
+      phone.add(frame('request', 2, 'null'));
+      await messages.firstWhere((message) => '$message'.contains('received'));
+      expect((await open(2)).$1, 504);
+      phone
+        ..add(frame('body', 2, '"later"'))
+        ..add(frame('request', 3, 'null'));
+      await messages.firstWhere((message) => '$message'.contains('received'));
+      expect((await open(2)).$1, 200);
+      await phone.close();
+      expect(await asked, hasLength(2));
+    });
+
     test('is asked for one at a time', () async {
       final asked = <String>[];
       messages.listen((message) {
@@ -518,6 +800,36 @@ void main() {
     },
   );
 
+  test('the command says when it could not forget the phones', () async {
+    final home = Directory.systemTemp.createTempSync('viewer');
+    Process.runSync('chmod', ['000', home.path]);
+    addTearDown(() {
+      Process.runSync('chmod', ['700', home.path]);
+      home.deleteSync(recursive: true);
+    });
+    final command = await Process.start(
+      Platform.resolvedExecutable,
+      ['bin/requests_inspector_viewer.dart', '--forget-phones'],
+      environment: {'HOME': home.path, 'XDG_CONFIG_HOME': ''},
+    );
+    addTearDown(command.kill);
+    final errors = command.stderr.transform(utf8.decoder).join();
+    expect(
+      await command.stdout.transform(utf8.decoder).join(),
+      isNot(contains('forgotten')),
+    );
+    expect(await errors, contains('could not be forgotten'));
+    expect(await command.exitCode, 70);
+  }, testOn: '!windows');
+
+  test('a letter that is not UTF-8 does not stop the command', () async {
+    final typed = Stream.fromIterable([
+      [0xe9, 10],
+      utf8.encode('q\n'),
+    ]);
+    expect(await linesOf(typed).toList(), ['\ufffd', 'q']);
+  });
+
   test('names can not change the terminal or the page', () {
     expect(ViewerServer.cleanName('\x1b[31mred\x07\u202e', 'x'), '[31mred');
     expect(
@@ -525,8 +837,22 @@ void main() {
       'Ada phone',
     );
     expect(ViewerServer.cleanName('a' * 100, 'x'), hasLength(40));
+    // Never half a character.
+    expect(ViewerServer.cleanName('a${'😀' * 20}', 'x'), 'a${'😀' * 20}');
+    expect(ViewerServer.cleanName('😀' * 50, 'x'), '😀' * 40);
     expect(ViewerServer.cleanName(' \n', 'fallback'), 'fallback');
     expect(ViewerServer.cleanName(5, 'fallback'), 'fallback');
+  });
+
+  test('a summary names the binary parts only when the phone did', () {
+    expect(cleanSummary({}), isNot(contains('binary')));
+    expect(cleanSummary({'binary': 'requestBody'}), isNot(contains('binary')));
+    expect(
+      cleanSummary({
+        'binary': ['requestBody', 'other', 1],
+      })['binary'],
+      ['requestBody'],
+    );
   });
 
   group('store', () {

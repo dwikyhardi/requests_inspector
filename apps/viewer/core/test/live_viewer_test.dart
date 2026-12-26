@@ -375,6 +375,48 @@ void main() {
       expect(phone.savedAddress, isNull);
       await until(() => server.memory.phones.isEmpty);
     });
+
+    test('a phone that is not connected is forgotten there too', () async {
+      await connect();
+      await phone.disconnect();
+      await phone.forget();
+      expect(phone.savedAddress, isNull);
+      expect(phone.error, isNull);
+      await until(() => server.memory.phones.isEmpty);
+      await connect();
+      expect(server.memory.phones, hasLength(1));
+
+      await phone.disconnect();
+      network.cut();
+      await phone.forget();
+      expect(phone.savedAddress, isNull);
+      expect(phone.error, contains('Test computer still lists this phone'));
+      expect(server.memory.phones, hasLength(1));
+      network.restore();
+      await connect();
+      expect(phone.error, isNull);
+    });
+
+    test('a full viewer is not called unreachable', () async {
+      await connect();
+      await phone.disconnect();
+      final client = HttpClient()..badCertificateCallback = ((_, _, _) => true);
+      addTearDown(client.close);
+      for (var i = 0; i < 50; i++) {
+        final request = await client.postUrl(
+          Uri.parse('https://127.0.0.1:${server.phonePort}/pair'),
+        );
+        request.write(
+          jsonEncode({
+            'version': 1,
+            'secret': server.pairing.code.split('-').last,
+          }),
+        );
+        await (await request.close()).drain<void>();
+      }
+      await expectLater(phone.reconnect(), refused('Too many phones'));
+      expect(phone.canReconnect, isTrue);
+    });
   });
 
   group('reconnecting', () {
@@ -420,6 +462,60 @@ void main() {
         for (var i = 8; i <= 12; i++) 'https://example.com/$i',
       ]);
       expect(page.source('Phone')['dropped'], 7);
+    });
+
+    test('only requests that are lost count as dropped', () async {
+      final viewer = LiveViewer(
+        isAllowed: true,
+        onSentAgain: (_) {},
+        maxQueueLength: 3,
+      );
+      addTearDown(viewer.dispose);
+      await connect(viewer);
+      viewer.capture(details(0));
+      await until(() => page.entries.length == 1 && viewer.waitingCount == 0);
+
+      // Sent, and the computer says so late.
+      network.delayToPhone = const Duration(milliseconds: 800);
+      for (var i = 1; i <= 6; i++) {
+        viewer.capture(details(i));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await until(() => page.entries.length == 7);
+      expect(viewer.waitingCount, 3);
+      expect(viewer.droppedCount, 0);
+      await until(() => viewer.waitingCount == 0);
+      expect(viewer.droppedCount, 0);
+
+      // Sent, but it never arrived.
+      network
+        ..delayToPhone = Duration.zero
+        ..isSilent = true;
+      for (var i = 7; i <= 12; i++) {
+        viewer.capture(details(i));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      network.cut();
+      await until(() => viewer.status == LiveViewerStatus.reconnecting);
+      expect(viewer.droppedCount, 3);
+      network.restore();
+      await until(() => page.entries.length == 10);
+      expect(page.source('Phone')['dropped'], 3);
+    });
+
+    test('a late answer of the connection before changes nothing', () async {
+      await connect();
+      network.delayToPhone = const Duration(milliseconds: 500);
+      for (var i = 1; i <= 5; i++) {
+        phone.capture(details(i));
+      }
+      await until(() => page.entries.length == 5);
+      await connect();
+      for (var i = 101; i <= 107; i++) {
+        phone.capture(details(i));
+      }
+      await until(() => phone.waitingCount == 0);
+      await until(() => page.entries.length == 12);
     });
 
     test('a viewer that was closed is found again without a code', () async {
@@ -632,13 +728,14 @@ void main() {
         phone.capture(got('${i + 2}', body));
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(bodies.where((body) => body.isEncoded), isEmpty);
+      // Only asked for their size, for the limit of what is kept.
+      expect([for (final body in bodies) body.reads], [1, 1, 1]);
       expect(phone.waitingCount, 3);
 
       page = await TestPage.open(server);
       await until(() => page.entries.length == 4 && phone.waitingCount == 0);
       expect(urls(), [for (var i = 1; i <= 4; i++) 'https://example.com/$i']);
-      expect(bodies.every((body) => body.isEncoded), isTrue);
+      expect(bodies.every((body) => body.reads > 1), isTrue);
     });
 
     test('reloading the page loses nothing', () async {
@@ -718,7 +815,8 @@ void main() {
       await page.close();
       await until(() => !viewer.isSending);
       for (var i = 1; i <= 10; i++) {
-        viewer.capture(got('$i', 'x' * (300 * 1024)));
+        final text = 'x' * (300 * 1024);
+        viewer.capture(got('$i', i.isEven ? text : _Encoded(text)));
       }
       await until(() => viewer.droppedCount == 7);
       expect(viewer.waitingCount, 3);
@@ -743,9 +841,9 @@ void main() {
           RequestsInspectorInterceptor(),
         ]);
       await app.get<dynamic>('/a');
-      expect(body.isEncoded, isFalse);
+      expect(body.reads, 0);
       await until(() => page.entries.isNotEmpty);
-      expect(body.isEncoded, isTrue);
+      expect(body.reads, greaterThan(1));
     });
 
     test('get through a network slower than the ping', () async {
@@ -1442,6 +1540,45 @@ void main() {
       expect(response.data, {'ok': false, 'token': 'secret-from-server'});
     });
 
+    test('a list of whole numbers is JSON, not binary data', () async {
+      await start({'requests': true});
+      final answer = dio.post('/users', data: [1, 2, 3]);
+      await until(() => page.paused.isNotEmpty);
+      final paused = page.paused.single;
+      expect(paused['binary'], isNull);
+      expect((await page.pausedParts(paused['key']))[2], [1, 2, 3]);
+      expect(
+        await page.command({
+          't': 'resume',
+          'key': paused['key'],
+          'edits': {'requestBody': '[4,5]'},
+        }),
+        isNull,
+      );
+      expect((await answer).requestOptions.data, [4, 5]);
+    });
+
+    test('bytes of a response stay as they are', () async {
+      await start({'responses': true});
+      final answer = dio.get(
+        '/users',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      await until(() => page.paused.isNotEmpty);
+      final paused = page.paused.single;
+      expect(paused['binary'], ['responseBody']);
+      Future<String?> resume(Map<String, String> edits) =>
+          page.command({'t': 'resume', 'key': paused['key'], 'edits': edits});
+      expect(
+        await resume({'responseBody': '"<binary data, 41 bytes>!"'}),
+        contains('Binary data can not be edited'),
+      );
+      expect(await resume({'statusCode': '201'}), isNull);
+      final response = await answer;
+      expect(response.statusCode, 201);
+      expect(utf8.decode(response.data), contains('secret-from-server'));
+    });
+
     test('nobody answers: the request continues unchanged', () async {
       final viewer = LiveViewer(
         isAllowed: true,
@@ -2028,6 +2165,71 @@ void main() {
       inspector = newInspector();
     });
 
+    testWidgets('the open tab follows a link and leaves fields alone', (
+      tester,
+    ) async {
+      Finder field(String text) => find.widgetWithText(TextField, text);
+      await tester.runAsync(connect);
+      await tester.pumpWidget(app);
+      inspector.showLiveViewer();
+      await tester.pumpAndSettle();
+
+      inspector.showLiveViewer(link: 'https://example.com');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not a link from the viewer'), findsOneWidget);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field('Phone'), '');
+      await tester.enterText(field('127.0.0.1:${network.port}'), '');
+      await tester.runAsync(() async {
+        phone.capture(details(1));
+        await until(() => phone.waitingCount == 0);
+      });
+      await tester.pumpAndSettle();
+      expect(field('Phone'), findsNothing);
+      expect(field('127.0.0.1:${network.port}'), findsNothing);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.runAsync(phone.disconnect);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      inspector.showLiveViewer(
+        link: 'requests-inspector://192.168.1.9:9394/?code=ABCD-EFGH',
+      );
+      await tester.pumpAndSettle();
+      expect(field('192.168.1.9:9394'), findsOneWidget);
+      expect(field('ABCD-EFGH'), findsOneWidget);
+      expect(find.textContaining('not a link from the viewer'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      inspector = newInspector();
+    });
+
+    testWidgets('one request is not called several', (tester) async {
+      await tester.runAsync(() async {
+        await connect();
+        await page.close();
+        await until(() => phone.isConnected && !phone.isSending);
+        phone.capture(details(1));
+      });
+      await tester.pumpWidget(app);
+      inspector.showLiveViewer();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('1 request is waiting. It is sent'),
+        findsOneWidget,
+      );
+      phone.capture(details(2));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('2 requests are waiting. They are sent'),
+        findsOneWidget,
+      );
+      await tester.runAsync(phone.disconnect);
+      await tester.pumpWidget(const SizedBox());
+      inspector = newInspector();
+    });
+
     testWidgets('the phone shows them on top of the app and in the inspector', (
       tester,
     ) async {
@@ -2307,6 +2509,18 @@ void main() {
       expect(api.received, isEmpty);
     });
 
+    test('is followed after a request with a body', () async {
+      other.redirects['/mock/pay'] = (303, '/mock/paid');
+      await start();
+      await setRules([redirect()]);
+      final response = await dio.post('/v1/pay', data: {'a': 1});
+      expect(response.data['ok'], isTrue);
+      expect(
+        [for (final request in other.received) request.method],
+        ['POST', 'GET'],
+      );
+    });
+
     test('is not used for a body that can not be checked', () async {
       await start();
       await setRules([redirect()]);
@@ -2527,10 +2741,15 @@ class _Broken {
 
 /// Says whether a frame was made of it.
 class _Encoded {
-  bool isEncoded = false;
+  _Encoded([this.text = 'encoded']);
+
+  final String text;
+
+  /// How often somebody asked for the JSON.
+  int reads = 0;
 
   Object toJson() {
-    isEncoded = true;
-    return 'encoded';
+    reads++;
+    return text;
   }
 }

@@ -565,6 +565,28 @@ test('a request that was cut is not copied as cURL, and marked in a HAR file', a
   await page.getByText('cURL command copied').waitFor();
 });
 
+test('binary data is a file in cURL, and a comment in a HAR file', async () => {
+  const viewer = await openViewer({ entries: [entry(1, { binary: ['requestBody', 'responseBody'] })] });
+  const { page } = viewer;
+  viewer.parts.set('requests/1', [...defaultParts.slice(0, 2), '"<binary data, 5 bytes>"', 'null', 'null', '"<binary data, 7 bytes>"']);
+  const save = async (item: string) => {
+    await page.getByRole('button', { name: 'Copy or save more' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await choose(viewer);
+  await save('Copy as cURL');
+  await page.getByText('cURL command copied').waitFor();
+  assert.match(await viewer.clipboard(), /--data-binary '@5-bytes-body\.bin'/);
+  await save('Save as HAR…');
+  const file = viewer.nextFile();
+  await page.getByRole('button', { name: 'Save file' }).click();
+  const text = (await file).text;
+  const [{ comment, request, response }] = JSON.parse(text).log.entries;
+  assert.equal(comment, 'Binary data is not here: requestBody, responseBody');
+  assert.equal(request.postData.text, '');
+  assert.equal(response.content.text, '');
+});
+
 test('saving a session counts only bodies that are missing in it', async () => {
   const viewer = await openViewer({ entries: [entry(1, { onPhone: ['responseBody'] })] });
   const { page } = viewer;

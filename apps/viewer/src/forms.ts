@@ -30,6 +30,7 @@ export function editorParts(entry: Entry, parts: readonly string[]): EditorPart[
       isText: json.startsWith('"'),
       note: formOf(json)
         ? `${label}: form data can not be edited here. It is sent unchanged.`
+        : entry.binary.includes(name) ? `${label}: binary data can not be edited here. It is sent unchanged.`
         : isTooLarge || entry.cut.includes(name) ? `${label}: too large to edit here. It is sent unchanged.` : null,
       before: isTooLarge ? '' : bodyTextOf(json),
     };

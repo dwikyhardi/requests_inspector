@@ -98,6 +98,12 @@ class Network {
   final _sockets = <Socket>[];
   bool _isDown = false;
 
+  /// How much later everything from the viewer arrives.
+  Duration delayToPhone = Duration.zero;
+
+  /// Everything is lost, but the sockets do not notice.
+  bool isSilent = false;
+
   int get port => _listener.port;
 
   Future<void> _connect(Socket phone) async {
@@ -111,11 +117,18 @@ class Network {
     }
     _sockets.addAll([phone, viewer]);
     void join(Socket from, Socket to) {
+      void later(void Function() action) {
+        if (from != viewer || delayToPhone == Duration.zero) return action();
+        Timer(delayToPhone, () {
+          if (_sockets.contains(to)) action();
+        });
+      }
+
       late final StreamSubscription<Uint8List> subscription;
       subscription = from.listen(
         (bytes) {
-          if (_isDown) return;
-          to.add(bytes);
+          if (_isDown || isSilent) return;
+          later(() => to.add(bytes));
           // The next bytes wait until these are through.
           if (_bytesPerSecond case final rate?) {
             subscription.pause(
@@ -126,7 +139,7 @@ class Network {
           }
         },
         onError: (_) => to.destroy(),
-        onDone: to.destroy,
+        onDone: () => later(to.destroy),
       );
     }
 
@@ -148,6 +161,7 @@ class Network {
   void restore({int? target}) {
     _target = target ?? _target;
     _isDown = false;
+    isSilent = false;
   }
 
   Future<void> close() async {

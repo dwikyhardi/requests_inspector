@@ -32,6 +32,14 @@ test('form data, large and cut parts are sent unchanged', () => {
   assert.equal(query!.note, 'Query parameters: too large to edit here. It is sent unchanged.');
 });
 
+test('the note in place of binary data is never sent', () => {
+  const note = '"<binary data, 5 bytes>"';
+  const [, , body] = editorParts(new Entry(json({ binary: ['requestBody'] })), [...parts.slice(0, 2), note, 'null', 'null', 'null']);
+  assert.equal(body!.note, 'Request body: binary data can not be edited here. It is sent unchanged.');
+  // An older phone does not say it, but refuses nothing else.
+  assert.equal(editorParts(new Entry(json()), [...parts.slice(0, 2), note, 'null', 'null', 'null'])[2]!.note, null);
+});
+
 test('only changed parts are sent, exactly as typed', () => {
   const entry = new Entry(json({ operation: 'GetUser' }));
   const fields = editorParts(entry, parts);

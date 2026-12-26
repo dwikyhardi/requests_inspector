@@ -1,5 +1,28 @@
 ## Unreleased
 
+- When a phone comes back before its old connection ended, a waiting action says
+  that it may be lost, and a body that was asked for still comes.
+- A large body that comes after the time limit is kept, so opening the request
+  again shows it.
+- Phones with the same name get a number also when one of them disconnected, so
+  their requests stay apart in a saved session. "(opened)" is added to a name
+  only once. A phone that pairs again keeps its place in the list.
+- The note in place of binary data, such as `<binary data, 5 bytes>`, is no longer
+  used as the body of a fake response or an edited request, or as the response in
+  a HAR file. Needs the next version of `requests_inspector_plus` in the app.
+- A whole number over 64 bits typed in the editor is refused, instead of sent
+  rounded.
+- Stopping the command while an action waits for the phone no longer ends with an
+  error. A long name of a phone never ends in half an emoji.
+- A file with the paired phones that is damaged or can not be read is no longer
+  replaced. The command says so and goes on without it.
+- `--forget-phones` stays done when another viewer is still running, and says that
+  this one accepts the old phones until it stops. It also says when it could not
+  forget them.
+- A letter typed in a terminal that does not use UTF-8 no longer stops the
+  command.
+- On Linux without a desktop, `q` stops the command also while the browser is
+  open, and Ctrl+C no longer closes that browser.
 - A name with capitals that a loaded rules file allows for a redirect can be
   unchecked.
 - The timeline corrects the wrong clock of a phone also when the page was opened

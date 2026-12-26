@@ -64,6 +64,18 @@ Future<int> run(List<String> arguments) async {
     return 0;
   }
 
+  final forgetsAll = options.flag('forget-phones');
+  final memory = Memory.open(Memory.defaultFile(), forgetsAll: forgetsAll);
+  if (forgetsAll) {
+    if (memory.error case final error?) {
+      stderr.writeln('The phones could not be forgotten: $error');
+      return 70;
+    }
+    stdout.writeln(
+      'All phones are forgotten, and there is a new key. A viewer that is '
+      'already running still accepts them until you stop it.',
+    );
+  }
   final page = await _findPage();
   if (page == null) {
     stderr.writeln(
@@ -74,13 +86,9 @@ Future<int> run(List<String> arguments) async {
     return 70;
   }
 
-  final memoryFile = Memory.defaultFile();
-  if (options.flag('forget-phones') && (memoryFile?.existsSync() ?? false)) {
-    memoryFile!.deleteSync();
-  }
   final ViewerServer server;
   try {
-    server = await _start(page, phonePort, pagePort, Memory.open(memoryFile));
+    server = await _start(page, phonePort, pagePort, memory);
   } on SocketException catch (error) {
     stderr.writeln(
       'Can not listen on port ${error.port}: '
@@ -116,14 +124,10 @@ Future<int> run(List<String> arguments) async {
     if (!Platform.isWindows) ProcessSignal.sigterm.watch().listen(stop),
   ];
   final input = stdin.hasTerminal
-      ? stdin
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .listen(
-              (line) => line.trim().toLowerCase() == 'q'
-                  ? stop()
-                  : server.renewCode(),
-            )
+      ? linesOf(stdin).listen(
+          (line) =>
+              line.trim().toLowerCase() == 'q' ? stop() : server.renewCode(),
+        )
       : null;
 
   if (options.flag('open') && !await openBrowser(server.pageUrl)) {
@@ -137,6 +141,11 @@ Future<int> run(List<String> arguments) async {
   await server.close();
   return 0;
 }
+
+/// What is typed, also in a terminal that does not send UTF-8.
+Stream<String> linesOf(Stream<List<int>> input) => input
+    .transform(const Utf8Decoder(allowMalformed: true))
+    .transform(const LineSplitter());
 
 int? _port(ArgResults options, String name) {
   final text = options.option(name);
@@ -198,7 +207,7 @@ void _printWelcome(ViewerServer server) {
   _printCode(server);
   if (server.memory.error case final error?) {
     stdout.writeln(
-      'Phones need a new code after the next start, because they can not be '
+      'Phones need a new code at every start, because they can not be '
       'remembered: $error\n',
     );
   } else if (server.memory.phones.isNotEmpty) {

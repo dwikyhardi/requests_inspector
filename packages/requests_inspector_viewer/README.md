@@ -38,7 +38,7 @@ viewer in a release build for testers.
 | `--page-port` | Port for the page. 9395, or a free one when that is in use. |
 | `--address` | Address to show in the QR code, when the computer has several. |
 | `--no-open` | Do not open the browser. |
-| `--forget-phones` | Forget all phones and make a new key, so every phone needs a code again. |
+| `--forget-phones` | Forget all phones and make a new key, so every phone needs a code again. Stop a viewer that is already running first: it knows the old phones until it stops. |
 
 Press Enter in the terminal for a new code, and `q` to stop.
 
@@ -173,7 +173,7 @@ start switched off. Such a file can hold secrets from the responses you faked.
   viewer keeps it from then on. If the phone cleared its list, restarted or
   disconnected before that, the viewer says the body is no longer available, and
   files say so in its place. When the phone does not send it within 20 s, the
-  viewer says so, and you can open the request again. Paused requests always
+  viewer says so. You can open the request again: a body that comes later is kept. Paused requests always
   come complete.
 - **Limits.** A part of a request larger than 10 MB is cut to its first 256 KB.
   The viewer keeps the newest 20,000 requests, or 512 MB.
@@ -201,7 +201,7 @@ Captured requests often hold real tokens and personal data, so:
   on Windows, `$XDG_CONFIG_HOME` or else `~/.config` on Linux. Only your account can open it. Do not share it
   or put it in a backup others can read: with it, another device on the network
   could pretend to be your computer and receive the traffic of your phones. If that
-  may have happened, start with `--forget-phones`.
+  may have happened, stop the viewer and start it with `--forget-phones`.
 - A code works for 10 minutes and allows 5 wrong tries. Without a valid pairing a
   phone connection is refused.
 - The page is available on this computer only (`127.0.0.1`) and needs the key that

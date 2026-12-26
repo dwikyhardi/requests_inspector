@@ -321,7 +321,8 @@ computer changes requests.
 The code is needed once. After that the phone connects by itself when the app or
 the command starts again. After **Disconnect** it waits until you press
 **Reconnect**. **Edit** changes the address of the computer and the name of the
-phone, and **Forget this computer** ends it for good.
+phone, and **Forget this computer** ends it for good. When the computer can not be
+reached then, the app says so: choose **Forget** for the phone on its page too.
 
 The computer gets what the inspector shows, and for a GraphQL request also its
 headers, over an encrypted connection. Values are masked for requests whose

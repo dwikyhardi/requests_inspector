@@ -136,12 +136,12 @@ Map<String, dynamic> cleanSummary(Map<String, dynamic> summary) => {
       for (final part in cut)
         if (wireParts.contains(part)) part,
   ],
-  if (summary['onPhone'] case final List onPhone
-      when onPhone.any(wireParts.contains))
-    'onPhone': [
-      for (final part in onPhone)
-        if (wireParts.contains(part)) part,
-    ],
+  for (final key in ['binary', 'onPhone'])
+    if (summary[key] case final List parts when parts.any(wireParts.contains))
+      key: [
+        for (final part in parts)
+          if (wireParts.contains(part)) part,
+      ],
 };
 
 /// Everything captured, in memory only.

@@ -34,6 +34,7 @@ test('a fake response without a request, or with a response that can not be used
   assert.equal(Rule.from('fake', entry(), parts('"cut"', '"Not JSON"')).json.body, 'Not JSON');
   assert.deepEqual(Rule.from('fake', entry(), parts('"cut"', '"x"')).json.headers, {});
   assert.equal(Rule.from('fake', entry({ cut: ['responseBody'] }), parts('null', '"{\\"a\\":"')).json.body, '');
+  assert.equal(Rule.from('fake', entry({ binary: ['responseBody'] }), parts('null', '"<binary data, 7 bytes>"')).json.body, '');
   const long = `[${'1,'.repeat(maxEditableLength / 2)}1]`;
   assert.equal(Rule.from('fake', entry(), parts('null', long)).json.body, long);
 });

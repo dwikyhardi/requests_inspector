@@ -52,7 +52,7 @@ export class Rule {
         ? {
             status: entry?.status || 200,
             headers: parts ? headersToFake(parts[4]!) : { 'content-type': 'application/json' },
-            body: !parts || entry!.cut.includes('responseBody') ? '' : bodyTextOf(parts[5]!),
+            body: !parts || entry!.cut.includes('responseBody') || entry!.binary.includes('responseBody') ? '' : bodyTextOf(parts[5]!),
           }
         : type === 'redirect' ? { to: '' } : { delay: 2000 }),
     });

@@ -128,6 +128,10 @@ class LiveViewer extends ChangeNotifier {
   /// The last number the computer has for certain.
   int _confirmedNumber = 0;
   int _droppedCount = 0;
+
+  /// The numbers of requests that left the full queue after they were sent. Only
+  /// when the connection ends first, the computer may not have them.
+  final _droppedSent = <int>[];
   bool _isPumping = false;
 
   /// Changes whenever the numbers start again.
@@ -185,7 +189,8 @@ class LiveViewer extends ChangeNotifier {
   /// started. The phone connects when it is there again.
   bool get isWaitingForViewer => _isWaiting;
 
-  /// Why the connection ended, if it did not end on this phone.
+  /// Why the connection ended, if it did not end on this phone, or that the
+  /// computer could not be told to [forget] it.
   String? get error => _error;
 
   /// Requests that wait until the computer can be reached again, and a page of
@@ -322,11 +327,43 @@ class LiveViewer extends ChangeNotifier {
   /// remembers the computer, for [reconnect].
   Future<void> disconnect() => _leave('bye');
 
-  /// Like [disconnect], and both sides forget each other.
-  Future<void> forget() {
+  /// Like [disconnect], and both sides forget each other. When the computer can
+  /// not be reached, only this phone does, and [error] says so.
+  Future<void> forget() async {
+    final saved = _saved;
+    final isConnected = _socket != null;
     _saved = null;
     _pairingFile?.delete().ignore();
-    return _leave('forget');
+    await _leave('forget');
+    if (!isConnected && saved?.token != null) await _forgetThere(saved!);
+  }
+
+  /// Connects once more, only to say it.
+  Future<void> _forgetThere(_Pairing pairing) async {
+    final attempt = _attempt;
+    final client = _client((der) => listEquals(der, pairing.certificate));
+    try {
+      final socket = await _openSocket(
+        pairing,
+        client,
+      ).timeout(const Duration(seconds: 5));
+      socket
+        ..listen((_) {}, onError: (_) {})
+        ..add(jsonEncode({'t': 'forget'}));
+      return await socket.close().timeout(const Duration(seconds: 2));
+    } catch (error) {
+      if (_isRefused(error, HttpStatus.unauthorized)) return;
+    } finally {
+      client.close(force: true);
+    }
+    if (attempt != _attempt) return;
+    final name = pairing.computerName;
+    _setStatus(
+      LiveViewerStatus.off,
+      error:
+          'This phone forgot $name, but could not reach it. $name still lists '
+          'this phone until you choose "Forget" there.',
+    );
   }
 
   Future<void> _leave(String message) async {
@@ -369,7 +406,8 @@ class LiveViewer extends ChangeNotifier {
 
   @visibleForTesting
   static Uri parseAddress(String address) {
-    final uri = Uri.tryParse('https://${address.trim()}');
+    // Not https, which has a port of its own.
+    final uri = Uri.tryParse('$linkScheme://${address.trim()}');
     if (uri == null ||
         uri.host.isEmpty ||
         uri.path.length > 1 ||
@@ -382,7 +420,7 @@ class LiveViewer extends ChangeNotifier {
     return Uri(
       scheme: 'https',
       host: uri.host,
-      port: address.trim().endsWith(':${uri.port}') ? uri.port : defaultPort,
+      port: uri.hasPort ? uri.port : defaultPort,
     );
   }
 
@@ -464,6 +502,25 @@ class LiveViewer extends ChangeNotifier {
       'devices are on the same network, that this app may use the local '
       'network, and that no firewall blocks the viewer.';
 
+  Future<WebSocket> _openSocket(_Pairing pairing, HttpClient client) =>
+      WebSocket.connect(
+        pairing.server.replace(scheme: 'wss', path: '/live').toString(),
+        headers: {
+          HttpHeaders.authorizationHeader: 'Bearer ${pairing.token}',
+          'x-app-run': _appRun,
+          'x-confirmed': '$_confirmedNumber',
+          // Other letters are not allowed in a header.
+          'x-name': Uri.encodeComponent(pairing.phoneName),
+        },
+        // That would compress on the main isolate; `encodeFrame` packs large
+        // frames in the helper isolate instead.
+        compression: CompressionOptions.compressionOff,
+        customClient: client,
+      );
+
+  static bool _isRefused(Object error, int status) =>
+      error is WebSocketException && error.httpStatusCode == status;
+
   /// With [isFirst], a person waits for the result: the phone then does not try
   /// again by itself, but throws.
   Future<void> _open({bool isFirst = false}) async {
@@ -477,19 +534,9 @@ class LiveViewer extends ChangeNotifier {
       return !isOtherComputer;
     });
     try {
-      final socket = await WebSocket.connect(
-        pairing.server.replace(scheme: 'wss', path: '/live').toString(),
-        headers: {
-          HttpHeaders.authorizationHeader: 'Bearer ${pairing.token}',
-          'x-app-run': _appRun,
-          'x-confirmed': '$_confirmedNumber',
-          // Other letters are not allowed in a header.
-          'x-name': Uri.encodeComponent(pairing.phoneName),
-        },
-        // That would compress on the main isolate; `encodeFrame` packs large
-        // frames in the helper isolate instead.
-        compression: CompressionOptions.compressionOff,
-        customClient: client,
+      final socket = await _openSocket(
+        pairing,
+        client,
       ).timeout(const Duration(seconds: 15));
       if (attempt != _attempt) {
         unawaited(socket.close());
@@ -507,7 +554,7 @@ class LiveViewer extends ChangeNotifier {
       _rulesEnd = null;
       _rulesTimer?.cancel();
       socket.listen(
-        _onMessage,
+        (data) => _onMessage(socket, data),
         onError: (_) {},
         onDone: () => _onClosed(socket),
       );
@@ -523,15 +570,19 @@ class LiveViewer extends ChangeNotifier {
           'viewer there has a new key. Check the address, or type the new code. '
           'Nothing was sent.',
         );
-      } else if (error is WebSocketException &&
-          error.httpStatusCode == HttpStatus.unauthorized) {
+      } else if (_isRefused(error, HttpStatus.unauthorized)) {
         _stop(
           'The computer no longer accepts this phone. Type the code it shows.',
         );
         _save(pairing.withoutToken());
         notifyListeners();
       } else if (isFirst) {
-        _stop(_unreachable(pairing.server));
+        _stop(
+          _isRefused(error, HttpStatus.serviceUnavailable)
+              ? 'Too many phones are connected to ${pairing.computerName}. '
+                    'Disconnect one there first.'
+              : _unreachable(pairing.server),
+        );
       } else {
         return _retryLater();
       }
@@ -545,6 +596,8 @@ class LiveViewer extends ChangeNotifier {
     if (!identical(socket, _socket)) return;
     _socket = null;
     _isWatched = false;
+    _droppedCount += _droppedSent.length;
+    _droppedSent.clear();
     _releasePaused('the connection was lost');
     if (_rules.isNotEmpty) {
       _rulesEnd = DateTime.now().add(ruleGracePeriod);
@@ -586,6 +639,7 @@ class LiveViewer extends ChangeNotifier {
     _sentInQueue = 0;
     _unacknowledgedBytes = 0;
     _droppedCount = 0;
+    _droppedSent.clear();
     _lastNumber = 0;
     _confirmedNumber = 0;
     _appRun = _randomId();
@@ -693,8 +747,12 @@ class LiveViewer extends ChangeNotifier {
   }
 
   void _dropFirstQueued() {
+    if (_sentInQueue > 0) {
+      _droppedSent.add(_queue.first.number);
+    } else {
+      _droppedCount++;
+    }
     _removeFirstQueued();
-    _droppedCount++;
   }
 
   void _removeFirstQueued() {
@@ -791,12 +849,14 @@ class LiveViewer extends ChangeNotifier {
       _removeFirstQueued();
     }
     _confirmedNumber = number;
+    _droppedSent.removeWhere((dropped) => dropped <= number);
     notifyListeners();
     unawaited(_pump());
   }
 
-  void _onMessage(dynamic data) {
-    if (data is! String) return;
+  void _onMessage(WebSocket socket, dynamic data) {
+    // The last messages of a connection can come after it was replaced.
+    if (!identical(socket, _socket) || data is! String) return;
     try {
       final message = jsonDecode(data) as Map<String, dynamic>;
       switch (message['t']) {

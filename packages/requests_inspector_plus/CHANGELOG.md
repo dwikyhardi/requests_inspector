@@ -41,6 +41,21 @@
 - **Run** says why a request can not be sent again, and may finish after you left the page.
 - A WebSocket message can be shared.
 - One more shake no longer opens the inspector again after you closed it, and a phone without the sensor reports no error.
+- The connection to a computer:
+  - **Forget this computer** also tells the computer when the phone is not connected. The app says so when the computer can not be reached.
+  - An address that ends with `/` keeps its port.
+  - Requests the computer already got no longer count as dropped.
+  - Connecting again while the computer still answers no longer loses the next requests.
+  - A viewer with too many phones is no longer called unreachable.
+  - A link of the viewer also works while the **Computer** tab is open. A field you emptied there stays empty.
+- Changing and repeating requests from the computer:
+  - A hidden value is no longer guessed when several items of a list were changed: they may have changed places. Type the full values, or change one item.
+  - Numbers in a JSON text that you did not change are sent as the app wrote them, also when they are very long.
+  - Binary data can not be edited. Before, the note in its place, such as `<binary data, 5 bytes>`, could be sent.
+  - A request with a method such as `M-SEARCH` can be changed.
+  - A redirect rule follows a 303 answer to a request with a body.
+  - A rule for a GraphQL document with several operations gets the name of the one that was sent.
+  - A large body that is an object with `toJson` is cut, or stays on the phone, like others.
 - The status filter of the response Stopper takes only digits. Before, other text turned the filter off and stopped everything.
 - Only a body that starts like a GraphQL document counts as GraphQL. Before, a search such as `{"query": "shoes", "page": 2}` was shown without its other fields, and the cURL command of `query=shoes&page=1` sent another body. A field that is called `query` or `subscription` no longer gives the request its name.
 - The tree of a GraphQL document leaves comments out, keeps an alias and directives on the line of their field, and reads texts with brackets in the arguments.

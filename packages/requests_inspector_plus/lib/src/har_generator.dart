@@ -60,12 +60,14 @@ class HarGenerator {
     final exchange = capturedExchanges[request];
     final labels = exchange?.labels ?? const [];
     final cut = exchange?.cut ?? const [];
+    final binary = exchange?.binary ?? const [];
     final comment = [
       // Nobody may mistake these for real traffic.
       if (labels.isNotEmpty)
         'Changed by requests_inspector: ${labels.join(', ')}',
       if (cut.isNotEmpty)
         'Not complete, only the first part is here: ${cut.join(', ')}',
+      if (binary.isNotEmpty) 'Binary data is not here: ${binary.join(', ')}',
       if (curlCommand != null && curlCommand.isNotEmpty) 'cURL: $curlCommand',
     ].join('\n');
     final durationMs = _durationMs(request);

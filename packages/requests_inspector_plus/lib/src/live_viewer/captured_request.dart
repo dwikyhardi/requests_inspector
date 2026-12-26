@@ -62,6 +62,7 @@ class CapturedExchange {
     this.responseHeaders,
     this.labels = const [],
     this.cut = const [],
+    this.binary = const [],
   });
 
   final CapturedRequest request;
@@ -74,6 +75,9 @@ class CapturedExchange {
 
   /// The parts of which only the first piece is here.
   final List<String> cut;
+
+  /// The parts with binary data, which is not here.
+  final List<String> binary;
 }
 
 /// [RequestMethod] has no HEAD, OPTIONS and so on, and a new value would break
@@ -310,7 +314,7 @@ class CapturedRequest {
       throw const SendAgainException('The address has no server name.');
     }
     final newMethod = edits['requestMethod'] as String? ?? method;
-    if (!RegExp(r'^[A-Za-z]+$').hasMatch(newMethod)) {
+    if (newMethod != method && !RegExp(r'^[A-Za-z]+$').hasMatch(newMethod)) {
       throw const SendAgainException('The method is not valid.');
     }
     final sameServer = uri.origin == Uri.tryParse(url)?.origin;
@@ -320,6 +324,7 @@ class CapturedRequest {
       if (isEdited && real is FormData) {
         throw const SendAgainException('Form data can not be edited here.');
       }
+      if (isEdited) refuseBinary(real);
       final hidden = sameServer ? null : _hiddenField(real);
       if (hidden != null) {
         throw SendAgainException(
@@ -375,25 +380,18 @@ class CapturedRequest {
   ) {
     if (!edits.containsKey('graphqlRequestVars')) return edits;
     dynamic body = edits['requestBody'] ?? shownBody;
-    if (body is String) {
-      try {
-        body = jsonDecode(body);
-      } on FormatException {
-        // Refused below.
-      }
-    }
+    final isText = body is String;
+    if (isText) body = decodeAsWritten(body);
     if (body is! Map) {
       throw const SendAgainException(
         'The body of this request has no place for GraphQL variables.',
       );
     }
-    return {
-      ...edits,
-      'requestBody': {
-        ...body.cast<String, dynamic>(),
-        'variables': edits['graphqlRequestVars'],
-      },
+    final edited = {
+      ...body.cast<String, dynamic>(),
+      'variables': edits['graphqlRequestVars'],
     };
+    return {...edits, 'requestBody': isText ? encodeAsWritten(edited) : edited};
   }
 
   /// The first field the masker hides in [value], or `null`.
@@ -502,6 +500,13 @@ Future<RequestDetails> sendAgain(
     ),
     masker,
   );
+}
+
+/// The computer shows bytes only as a note, which must not take their place.
+void refuseBinary(dynamic body) {
+  if (isBinary(body)) {
+    throw const SendAgainException('Binary data can not be edited here.');
+  }
 }
 
 /// Whether a GraphQL body holds files, which can be read only once.
