@@ -24,7 +24,8 @@ typedef MaskValueBuilder = dynamic Function(String key, dynamic value);
 ///
 /// [String] values are inspected too: when a string holds a JSON object/array
 /// (e.g. a stringified request body, or a stringified `metadata` blob), it is
-/// decoded, masked recursively and re-encoded so nested secrets are covered.
+/// masked recursively so nested secrets are covered. The rest of the text stays
+/// as it is.
 ///
 /// The parts of a nested name count too: with `password` in [maskedKeys], the
 /// form field or query parameter `user[password]` is masked.
@@ -113,12 +114,78 @@ class SensitiveDataMasker {
 
     if (value is String) {
       final decoded = _tryDecodeJson(value);
-      if (decoded is Map || decoded is List) {
-        return jsonEncode(_maskValue(null, decoded));
-      }
+      if (decoded is Map || decoded is List) return _maskJson(value);
     }
 
     return value;
+  }
+
+  /// [json], which has to be valid, with only the masked values replaced.
+  ///
+  /// Not decoded as a whole, because that rounds long numbers. It would also drop
+  /// the first of two equal names, and the text could still hold its secret.
+  String _maskJson(String json) {
+    final masked = StringBuffer();
+    var copied = 0;
+    var next = json.indexOf('"');
+    while (next >= 0) {
+      var start = next;
+      var end = _endOfText(json, start);
+      final text = jsonDecode(json.substring(start, end)) as String;
+      final colon = _skipSpace(json, end);
+      final isName = colon < json.length && json[colon] == ':';
+      if (isName) {
+        start = _skipSpace(json, colon + 1);
+        end = maskedPart(maskedKeys, text) == null
+            ? start
+            : _endOfValue(json, start);
+      }
+      if (end > start) {
+        final value = isName ? jsonDecode(json.substring(start, end)) : text;
+        final replaced = _maskValue(isName ? text : null, value);
+        if (isName || replaced != text) {
+          masked
+            ..write(json.substring(copied, start))
+            ..write(jsonEncode(replaced));
+          copied = end;
+        }
+      }
+      next = json.indexOf('"', end);
+    }
+    return copied == 0 ? json : '$masked${json.substring(copied)}';
+  }
+
+  static int _skipSpace(String json, int i) {
+    while (i < json.length && ' \n\r\t'.contains(json[i])) {
+      i++;
+    }
+    return i;
+  }
+
+  /// The end of the text whose first quote is at [start].
+  static int _endOfText(String json, int start) {
+    var i = start + 1;
+    while (json[i] != '"') {
+      i += json[i] == r'\' ? 2 : 1;
+    }
+    return i + 1;
+  }
+
+  /// The end of the value of a name.
+  static int _endOfValue(String json, int start) {
+    if (json[start] == '"') return _endOfText(json, start);
+    var depth = 0;
+    var i = start;
+    while (depth > 0 || !',} \n\r\t'.contains(json[i])) {
+      if (json[i] == '"') {
+        i = _endOfText(json, i);
+        continue;
+      }
+      if ('[{'.contains(json[i])) depth++;
+      if (']}'.contains(json[i]) && --depth == 0) return i + 1;
+      i++;
+    }
+    return i;
   }
 
   /// Shares the files with [data]. Nobody reads them from the copy.

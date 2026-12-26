@@ -51,6 +51,7 @@
   - The cURL command leaves out `Content-Length` in any spelling and headers that are `null`, and sends empty headers.
   - The HAR file of one request has the headers of the response, no `postData` without a body, and the name of this package. It no longer fails on values such as dates.
 - A `GraphQLInspectorLink` request shows how long it took, no longer 0 ms.
+- `SensitiveDataMasker` replaces only the masked values in a text that holds JSON. Long numbers and the format of the rest stay as they were.
 
 ## 1.2.0
 
