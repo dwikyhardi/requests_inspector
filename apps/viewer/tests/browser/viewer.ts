@@ -205,7 +205,8 @@ async function build() {
   if (!existsSync(join(app, 'src/generated/core.js'))) throw new Error('Compile the Dart code first: npm run core');
   const folder = mkdtempSync(join(tmpdir(), 'viewer-page-'));
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
-  const result = spawnSync('npx', ['vite', 'build', '--outDir', folder, '--emptyOutDir', '--logLevel', 'error'], { cwd: app, encoding: 'utf8', timeout: 120_000 });
+  // Another file can build at the same time. That is fine, because each has its own folder.
+  const result = spawnSync('npx', ['vite', 'build', '--bypass-lock', '--outDir', folder, '--emptyOutDir', '--logLevel', 'error'], { cwd: app, encoding: 'utf8', timeout: 120_000 });
   if (result.status !== 0) throw new Error(`The page did not build:\n${result.error?.message ?? result.stderr}`);
   return folder;
 }
@@ -225,9 +226,10 @@ function pageUrl() {
 
 let browser: Promise<Browser> | undefined;
 function launch() {
-  return (browser ??= (async () => {
-    const launched = await chromium.launch({ channel: 'chrome' });
-    cleanups.push(() => launched.close());
-    return launched;
-  })());
+  if (!browser) {
+    const launched = (browser = chromium.launch({ channel: 'chrome' }));
+    // Also when the file fails before Chrome is there: an open Chrome would keep the tests running for ever.
+    cleanups.push(async () => (await launched).close());
+  }
+  return browser;
 }
