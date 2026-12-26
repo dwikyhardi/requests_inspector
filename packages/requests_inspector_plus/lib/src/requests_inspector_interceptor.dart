@@ -212,9 +212,10 @@ class RequestsInspectorInterceptor extends Interceptor {
   }
 
   /// Dio names the type of a body before the interceptors of the app run, so not
-  /// that of one that was added here.
+  /// that of one that was added here. Like Dio, it does not guess for bytes.
   void _nameAddedBody(RequestOptions options, RequestOptions next) {
     if (options.data != null || next.data == null || next.data == '') return;
+    if (next.data is List<int> || next.data is Stream) return;
     next.contentType ??= Headers.jsonContentType;
   }
 
