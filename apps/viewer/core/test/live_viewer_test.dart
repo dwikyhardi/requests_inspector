@@ -885,6 +885,8 @@ void main() {
 
     /// A viewer that says only [hello], and what reached it: each frame as it
     /// came, unpacked.
+    final states = <Map<String, dynamic>>[];
+
     Future<List<(Uint8List, Map<String, dynamic>, String)>> otherViewer(
       Map<String, dynamic> hello,
     ) async {
@@ -900,7 +902,7 @@ void main() {
         viewer
           ..add(jsonEncode({'t': 'hello', 'run': 'other', ...hello}))
           ..listen((data) {
-            if (data is String) return;
+            if (data is String) return states.add(jsonDecode(data));
             final (header, parts) = splitFrame(unpackFrame(data as Uint8List));
             frames.add((data, header, utf8.decode(parts).split('\n').last));
             viewer.add(
@@ -961,6 +963,14 @@ void main() {
       expect((await page.pausedParts(key))[2], {'text': body});
       expect(await page.command({'t': 'resume', 'key': key}), isNull);
       await sent;
+    });
+
+    test('come from a phone that says what viewer 0.1.0 asks for', () async {
+      states.clear();
+      await otherViewer({'watched': true});
+      await until(() => states.isNotEmpty);
+      // Without it, that viewer warns about an old app.
+      expect(states.first['unnamedGraphQL'], isTrue);
     });
 
     test('are packed with zlib', () async {
