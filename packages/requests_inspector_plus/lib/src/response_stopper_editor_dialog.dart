@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:requests_inspector_plus/requests_inspector_plus.dart';
-import 'package:requests_inspector_plus/src/json_pretty_converter.dart';
 
+import 'helpers/editable_text.dart';
 import 'shared_widgets/inspector_dialog_text_field.dart';
 
 class ResponseStopperEditorDialog extends StatefulWidget {
@@ -20,7 +20,10 @@ class ResponseStopperEditorDialog extends StatefulWidget {
 
 class _ResponseStopperEditorDialogState
     extends State<ResponseStopperEditorDialog> {
-  late ResponseDetails _newResponseDetails;
+  final _form = GlobalKey<FormState>();
+  late int _statusCode;
+  dynamic _headers;
+  dynamic _responseBody;
 
   bool get _isDarkMode => InspectorController().isDarkMode;
 
@@ -33,10 +36,16 @@ class _ResponseStopperEditorDialogState
 
   Color get _foregroundColor => _isDarkMode ? Colors.white : Colors.black;
 
-  @override
-  void initState() {
-    super.initState();
-    _newResponseDetails = widget.responseDetails.copyWith();
+  void _receive() {
+    if (!readFields(_form)) return;
+    Navigator.of(context).pop(
+      ResponseDetails(
+        url: widget.responseDetails.url,
+        statusCode: _statusCode,
+        headers: _headers,
+        responseBody: _responseBody,
+      ),
+    );
   }
 
   @override
@@ -70,8 +79,7 @@ class _ResponseStopperEditorDialogState
                     style: ElevatedButton.styleFrom(
                         foregroundColor: _foregroundColor),
                     child: const Text('Receive'),
-                    onPressed: () =>
-                        Navigator.of(context).pop(_newResponseDetails),
+                    onPressed: _receive,
                   ),
                 ),
               ],
@@ -83,22 +91,26 @@ class _ResponseStopperEditorDialogState
   }
 
   Widget _buildBody(BuildContext context) {
-    final responseDataType =
-        _newResponseDetails.responseBody.runtimeType.toString();
     return Scrollbar(
       trackVisibility: true,
       thumbVisibility: true,
-      child: ListView(
-        shrinkWrap: true,
+      // Not a [ListView]: the form reads only the fields that are built.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
-        children: [
-          _buildStatusCodeField(),
-          const SizedBox(height: 16.0),
-          _buildResponseBodyField(responseDataType),
-          const SizedBox(height: 16.0),
-          _buildHeadersField(),
-          const SizedBox(height: 8.0),
-        ],
+        child: Form(
+          key: _form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildStatusCodeField(),
+              const SizedBox(height: 16.0),
+              _buildResponseBodyField(),
+              const SizedBox(height: 16.0),
+              _buildHeadersField(),
+              const SizedBox(height: 8.0),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -116,7 +128,7 @@ class _ResponseStopperEditorDialogState
             border: Border.all(color: Colors.grey[600]!),
           ),
           child: TextFormField(
-            initialValue: _newResponseDetails.statusCode.toString(),
+            initialValue: '${widget.responseDetails.statusCode}',
             style: TextStyle(color: _foregroundColor),
             keyboardType: TextInputType.number,
             inputFormatters: [
@@ -127,13 +139,13 @@ class _ResponseStopperEditorDialogState
               border: InputBorder.none,
               contentPadding:
                   EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
-              hintText: '200',
-              hintStyle: TextStyle(color: Colors.grey),
             ),
-            onChanged: (value) {
-              final statusCode = int.tryParse(value) ?? 200;
-              _newResponseDetails =
-                  _newResponseDetails.copyWith(statusCode: statusCode);
+            autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+            validator: (value) {
+              final statusCode = int.tryParse(value!);
+              if (statusCode == null) return 'Enter a status, such as 200.';
+              _statusCode = statusCode;
+              return null;
             },
           ),
         ),
@@ -142,38 +154,31 @@ class _ResponseStopperEditorDialogState
   }
 
   Widget _buildHeadersField() {
+    final headers = widget.responseDetails.headers;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Response Headers: '),
         const SizedBox(height: 4.0),
         InspectorDialogTextField(
-          text: JsonPrettyConverter().convert(_newResponseDetails.headers),
-          onChanged: (value) =>
-              _newResponseDetails = _newResponseDetails.copyWith(
-            headers: JsonPrettyConverter().deconvertFrom(
-              value,
-              _newResponseDetails.headers.runtimeType.toString(),
-            ),
-          ),
+          text: textToEdit(headers),
+          onRead: (text) => _headers = readEditedObject(headers, text),
         ),
       ],
     );
   }
 
-  Widget _buildResponseBodyField(String responseDataType) {
+  Widget _buildResponseBodyField() {
+    final body = widget.responseDetails.responseBody;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Response Body: '),
         const SizedBox(height: 4.0),
         InspectorDialogTextField(
-          text: JsonPrettyConverter().convert(_newResponseDetails.responseBody),
-          onChanged: (value) =>
-              _newResponseDetails = _newResponseDetails.copyWith(
-            responseBody:
-                JsonPrettyConverter().deconvertFrom(value, responseDataType),
-          ),
+          text: textToEdit(body),
+          readOnly: !isEditable(body),
+          onRead: (text) => _responseBody = readEdited(body, text),
         ),
       ],
     );

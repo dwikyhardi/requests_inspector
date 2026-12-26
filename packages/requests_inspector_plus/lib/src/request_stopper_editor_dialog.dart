@@ -1,7 +1,8 @@
+import 'package:dio/dio.dart' show FormData;
 import 'package:material_ui/material_ui.dart';
-import 'package:requests_inspector_plus/src/json_pretty_converter.dart';
 
 import '../requests_inspector_plus.dart';
+import 'helpers/editable_text.dart';
 import 'live_viewer/captured_request.dart';
 import 'shared_widgets/inspector_dialog_text_field.dart';
 
@@ -18,7 +19,12 @@ class RequestStopperEditorDialog extends StatefulWidget {
 
 class _RequestStopperEditorDialogState
     extends State<RequestStopperEditorDialog> {
-  RequestDetails? _newRequestDetails;
+  final _form = GlobalKey<FormState>();
+  RequestMethod? _requestMethod;
+  String? _url;
+  dynamic _headers;
+  dynamic _queryParameters;
+  dynamic _requestBody;
 
   bool get _isDarkMode => InspectorController().isDarkMode;
 
@@ -34,7 +40,20 @@ class _RequestStopperEditorDialogState
   @override
   void initState() {
     super.initState();
-    _newRequestDetails = widget._requestDetails;
+    _requestMethod = widget._requestDetails?.requestMethod;
+  }
+
+  void _send() {
+    if (!readFields(_form)) return;
+    Navigator.of(context).pop(
+      widget._requestDetails?.copyWith(
+        requestMethod: _requestMethod,
+        url: _url,
+        headers: _headers,
+        queryParameters: _queryParameters,
+        requestBody: _requestBody,
+      ),
+    );
   }
 
   @override
@@ -69,8 +88,7 @@ class _RequestStopperEditorDialogState
                       foregroundColor: _foregroundColor,
                     ),
                     child: const Text('Send'),
-                    onPressed: () =>
-                        Navigator.of(context).pop(_newRequestDetails),
+                    onPressed: _send,
                   ),
                 ),
               ],
@@ -81,100 +99,94 @@ class _RequestStopperEditorDialogState
     );
   }
 
+  /// What the text field does not show or can not change.
+  String? _noteFor(dynamic body) {
+    if (!isEditable(body)) return 'This body can not be edited here.';
+    if (body is! FormData || body.files.isEmpty) return null;
+    final files = body.files.map((e) => '${e.key} (${e.value.filename})');
+    return 'Files, sent unchanged: ${files.join(', ')}';
+  }
+
   Widget _buildBody(BuildContext context) {
+    final original = widget._requestDetails;
+    final body = original?.requestBody;
     return Scrollbar(
       trackVisibility: true,
       thumbVisibility: true,
-      child: ListView(
-        shrinkWrap: true,
+      // Not a [ListView]: the form reads only the fields that are built.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
-        children: [
-          Row(
+        child: Form(
+          key: _form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Request Method: '),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4.0),
-                  color: _fieldColor,
-                ),
-                child: DropdownButton<RequestMethod>(
-                  dropdownColor: _fieldColor,
-                  value: _newRequestDetails?.requestMethod,
-                  underline: const SizedBox(),
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                  onChanged: (value) => setState(() {
-                    _newRequestDetails = _newRequestDetails?.copyWith(
-                      requestMethod: value,
-                    );
-                  }),
-                  items: RequestMethod.values
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e,
-                          child: Text(
-                            e == widget._requestDetails?.requestMethod
-                                ? widget._requestDetails!.methodName
-                                : e.name,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
+              Row(
+                children: [
+                  const Text('Request Method: '),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(4.0),
+                      color: _fieldColor,
+                    ),
+                    child: DropdownButton<RequestMethod>(
+                      dropdownColor: _fieldColor,
+                      value: _requestMethod,
+                      underline: const SizedBox(),
+                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                      onChanged: (value) =>
+                          setState(() => _requestMethod = value),
+                      items: RequestMethod.values
+                          .map(
+                            (e) => DropdownMenuItem(
+                              value: e,
+                              child: Text(
+                                e == widget._requestDetails?.requestMethod
+                                    ? widget._requestDetails!.methodName
+                                    : e.name,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ],
               ),
+              const Text('URL: '),
+              const SizedBox(height: 4.0),
+              InspectorDialogTextField(
+                text: original?.url ?? '',
+                onRead: (text) => _url = text,
+              ),
+              const SizedBox(height: 16.0),
+              const Text('Headers: '),
+              const SizedBox(height: 4.0),
+              InspectorDialogTextField(
+                text: textToEdit(original?.headers),
+                onRead: (text) =>
+                    _headers = readEditedObject(original?.headers, text),
+              ),
+              const SizedBox(height: 16.0),
+              const Text('Query Parameters: '),
+              const SizedBox(height: 4.0),
+              InspectorDialogTextField(
+                text: textToEdit(original?.queryParameters),
+                onRead: (text) => _queryParameters =
+                    readEditedObject(original?.queryParameters, text),
+              ),
+              const SizedBox(height: 16.0),
+              const Text('Request Body: '),
+              const SizedBox(height: 4.0),
+              InspectorDialogTextField(
+                text: textToEdit(body),
+                readOnly: !isEditable(body),
+                note: _noteFor(body),
+                onRead: (text) => _requestBody = readEditedBody(body, text),
+              ),
+              const SizedBox(height: 8.0),
             ],
           ),
-          const Text('URL: '),
-          const SizedBox(height: 4.0),
-          InspectorDialogTextField(
-            text: _newRequestDetails?.url ?? '',
-            onChanged: (value) =>
-                _newRequestDetails = _newRequestDetails?.copyWith(url: value),
-          ),
-          const SizedBox(height: 16.0),
-          const Text('Headers: '),
-          const SizedBox(height: 4.0),
-          InspectorDialogTextField(
-            text: JsonPrettyConverter().convert(_newRequestDetails?.headers),
-            onChanged: (value) =>
-                _newRequestDetails = _newRequestDetails?.copyWith(
-              headers: JsonPrettyConverter().deconvertFrom(
-                value,
-                _newRequestDetails?.headers.runtimeType.toString(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16.0),
-          const Text('Query Parameters: '),
-          const SizedBox(height: 4.0),
-          InspectorDialogTextField(
-            text: JsonPrettyConverter().convert(
-              _newRequestDetails?.queryParameters,
-            ),
-            onChanged: (value) =>
-                _newRequestDetails = _newRequestDetails?.copyWith(
-              queryParameters: JsonPrettyConverter().deconvertFrom(
-                value,
-                _newRequestDetails?.queryParameters.runtimeType.toString(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16.0),
-          const Text('Request Body: '),
-          const SizedBox(height: 4.0),
-          InspectorDialogTextField(
-            text: JsonPrettyConverter().convert(
-              _newRequestDetails?.requestBody,
-            ),
-            onChanged: (value) =>
-                _newRequestDetails = _newRequestDetails?.copyWith(
-              requestBody: JsonPrettyConverter().deconvertFrom(
-                value,
-                _newRequestDetails?.requestBody.runtimeType.toString(),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8.0),
-        ],
+        ),
       ),
     );
   }
