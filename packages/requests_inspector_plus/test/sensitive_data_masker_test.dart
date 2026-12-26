@@ -134,6 +134,14 @@ void main() {
       );
     });
 
+    test('gives a custom builder the part of a nested name that matched', () {
+      final masker = SensitiveDataMasker(
+        maskedKeys: {'card'},
+        maskValueBuilder: (key, value) => key == 'Card' ? '#' : value,
+      );
+      expect(masker.mask({'user[Card]': 'secret'}), {'user[Card]': '#'});
+    });
+
     test('masks what an object becomes as JSON', () {
       final masker = SensitiveDataMasker();
       final login = _Login('ada', 'hunter2');
