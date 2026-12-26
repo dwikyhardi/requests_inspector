@@ -24,8 +24,8 @@ class JsonPrettyConverter {
       final formatted = _encoder.convert(jsonDecode(text));
       // Dart rounds a number that is too long. Then the text stays as it was.
       Set<String> longNumbers(String json) => {
-            for (final e in RegExp(r'\d[\d.]{15,}').allMatches(json)) e[0]!,
-          };
+        for (final e in RegExp(r'\d[\d.]{15,}').allMatches(json)) e[0]!,
+      };
       final isExact = longNumbers(formatted).containsAll(longNumbers(text));
       return isExact ? formatted : text;
     } on FormatException {
