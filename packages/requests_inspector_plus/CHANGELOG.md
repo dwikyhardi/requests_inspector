@@ -33,8 +33,9 @@
   - The field keeps its text when you change the tab, and the keyboard opens each time.
 - Responses that Dio turns into errors, such as status 404, can be stopped too, in the app and from the computer. With an edited status that your app accepts, it gets a response, otherwise the error with the edited values.
 - The response Stopper works in web builds.
+- A masker that fails no longer changes the answer for your app. The error is reported, and the request is not listed.
 - A request that is sent before `RequestsInspector` is built no longer keeps the inspector off.
-- The system back button closes a dialog of the inspector and then the inspector, and no longer a hidden page of your app.
+- The system back button closes a dialog of the inspector and then the inspector, and no longer a hidden page of your app. This needs `RequestsInspector` above your `MaterialApp` or inside a page.
 - A request without an answer (status 0) is red, not green.
 - **Run** says why a request can not be sent again, and may finish after you left the page.
 - A WebSocket message can be shared.

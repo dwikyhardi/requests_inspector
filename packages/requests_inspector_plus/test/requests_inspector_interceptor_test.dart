@@ -156,6 +156,33 @@ void main() {
     });
   });
 
+  for (final status in [200, 404]) {
+    test('a masker that fails does not change the answer $status', () async {
+      final reported = <Object>[];
+      final report = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = report);
+      InspectorController().requestStopperEnabled = false;
+      network.status = status;
+      dio.interceptors
+        ..clear()
+        ..add(
+          RequestsInspectorInterceptor(
+            masker: SensitiveDataMasker(
+              maskValueBuilder: (_, __) => throw StateError('masker'),
+            ),
+          ),
+        );
+      final answer = await dio
+          .get('/posts', options: Options(headers: {'authorization': 'a'}))
+          .then<Response?>((e) => e, onError: (Object e) {
+        return (e as DioException).response;
+      });
+      expect(answer?.statusCode, status);
+      expect(reported, [isA<StateError>()]);
+    });
+  }
+
   group('the Stopper of responses', () {
     late List<int> stopped;
     late ResponseDetails? Function(ResponseDetails shown) editResponse;
@@ -216,6 +243,23 @@ void main() {
       );
       expect(stopped, [404]);
       expect(logged().statusCode, 404);
+    });
+
+    test('keeps the class of an error of the app', () async {
+      dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onError: (e, handler) => handler.next(_AppError(e)),
+        ),
+      );
+      editResponse = (shown) => shown.copyWith(statusCode: 500);
+      await expectLater(
+        dio.get('/posts'),
+        throwsA(
+          isA<_AppError>()
+              .having((e) => e.response!.statusCode, 'status', 500),
+        ),
+      );
     });
 
     test('leaves an error that the app made of a good answer', () async {
@@ -450,4 +494,13 @@ class _AppInterceptor extends RequestsInspectorInterceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) =>
       super.onError(err, handler);
+}
+
+class _AppError extends DioException {
+  _AppError(DioException e)
+      : super(
+          requestOptions: e.requestOptions,
+          response: e.response,
+          type: e.type,
+        );
 }
