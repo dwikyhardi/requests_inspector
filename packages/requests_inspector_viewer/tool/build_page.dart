@@ -34,7 +34,7 @@ Future<void> main() async {
   await _run('npm', ['run', 'build'], app);
 
   if (page.existsSync()) page.deleteSync(recursive: true);
-  _copy(dist, page);
+  dist.renameSync(page.path);
   File('${page.path}licenses.txt').writeAsStringSync(_licenses(package, app));
   // It is part of licenses.txt.
   File('${page.path}fonts/Roboto_LICENSE.txt').deleteSync();
@@ -147,15 +147,3 @@ Future<void> _run(String tool, List<String> arguments, Uri folder) async {
   final code = await process.exitCode;
   if (code != 0) exit(code);
 }
-
-void _copy(Directory from, Directory to) {
-  for (final file in from.listSync(recursive: true).whereType<File>()) {
-    final target = File('${to.path}${_relative(file, from)}');
-    target.parent.createSync(recursive: true);
-    file.copySync(target.path);
-  }
-}
-
-/// `root` ends with a separator.
-String _relative(File file, Directory root) =>
-    file.path.substring(root.path.length);

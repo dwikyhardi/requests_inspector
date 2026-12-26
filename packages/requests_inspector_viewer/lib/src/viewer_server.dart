@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import 'memory.dart';
 import 'pairing.dart';
+import 'qr_code.dart';
 import 'store.dart';
 
 /// The two listeners of the viewer and everything between them.
@@ -133,9 +134,6 @@ class ViewerServer {
 
   /// Set by the command: the addresses a phone can use, best one first.
   List<String> addresses = const [];
-
-  /// Draws the QR code for the page. Set by the command.
-  List<String> Function(String text)? drawQrCode;
 
   void renewCode() {
     pairing.renew();
@@ -764,14 +762,12 @@ class ViewerServer {
     final address = addresses.firstOrNull ?? '127.0.0.1';
     return {
       't': 'pairing',
-      'computer': computerName,
       'isOpen': pairing.isOpen,
       'isLocked': pairing.isLocked,
       'expiresAt': pairing.expiresAt.millisecondsSinceEpoch,
       'code': pairing.code,
       'addresses': [for (final address in addresses) '$address:$phonePort'],
-      'link': '${pairingLink(address)}',
-      'qr': drawQrCode?.call('${pairingLink(address)}') ?? const <String>[],
+      'qr': qrRows('${pairingLink(address)}'),
       'known': [
         for (final known in memory.phones.reversed)
           {
@@ -986,11 +982,7 @@ class ViewerServer {
     if (edits == null) return const {};
     return (edits as Map<String, dynamic>).map((part, text) {
       if (!_editable.contains(part)) throw _Refused('Can not edit $part.');
-      try {
-        return MapEntry(part, jsonDecode(text as String));
-      } on FormatException catch (error) {
-        throw _Refused('$part is not valid JSON: ${error.message}');
-      }
+      return MapEntry(part, jsonDecode(text as String));
     });
   }
 
@@ -1094,7 +1086,6 @@ class _Phone {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
-    'platform': known.platform,
     'isPhone': true,
     'isOnline': socket != null,
     'control': control,
