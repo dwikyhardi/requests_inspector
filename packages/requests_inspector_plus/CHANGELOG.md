@@ -7,7 +7,7 @@
 - The query in the address of a GraphQL link is shown as query parameters, and a redirect rule sends it along.
 - The Stopper dialogs send what their fields show. Fields you do not touch keep the exact value of the app.
   - Text that is not valid JSON, headers or query parameters that are not an object, and an empty status show an error at the field and block **Send** or **Receive**. Before, an old value was sent instead, or status 200.
-  - An emptied field means none: no body, no headers or no query parameters. The content type of the body stays.
+  - An emptied field means none: no body, no headers or no query parameters. The content type of a body can be changed, but not removed.
   - A text body is edited and sent as plain text, without the quotes and escapes of JSON.
   - A body can be added to a request without one. Text that starts with `{` or `[` has to be valid JSON, anything else is sent as plain text. An added body has the content type `application/json`, unless the headers name another one. This also counts for a body added from the computer.
   - Form data is edited as a list of fields, such as `[{"name": "value"}]`, which keeps the order and repeated names. Its files are listed below and sent unchanged. Before, such edits were dropped.

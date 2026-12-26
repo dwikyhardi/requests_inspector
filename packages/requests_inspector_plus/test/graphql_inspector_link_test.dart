@@ -183,7 +183,43 @@ void main() {
       expect('${redirected.address}', 'https://two.example/graphql?tenant=7');
       expect(redirected.removed['query'], {'token'});
     });
+
+    test('with a masker hides secrets of a WebSocket too', () async {
+      final link = GraphQLInspectorLink(
+        _FixedWebSocketLink(
+          Response(
+            data: const {'token': 'real-1'},
+            response: const {
+              'data': {'token': 'real-1', 'name': 'ada'},
+            },
+          ),
+        ),
+        masker: SensitiveDataMasker(),
+      );
+      final responses = await link
+          .request(
+            Request(
+              operation: Operation(document: gql('subscription me { me }')),
+              variables: const {'password': 'real-2'},
+            ),
+          )
+          .toList();
+      final logged = '${inspectorController.requestsList.single}';
+      expect(logged, isNot(contains('real-')));
+      expect(logged, contains('ada'));
+      expect(responses.single.data!['token'], 'real-1');
+    });
   });
+}
+
+class _FixedWebSocketLink extends WebSocketLink {
+  _FixedWebSocketLink(this._response) : super('wss://example.com/graphql');
+
+  final Response _response;
+
+  @override
+  Stream<Response> request(Request request, [NextLink? forward]) =>
+      Stream.value(_response);
 }
 
 class _FakeHttpLink extends HttpLink {

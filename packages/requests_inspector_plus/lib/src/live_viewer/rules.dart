@@ -436,7 +436,11 @@ class _Cleaner {
         isForm || text.trim().isEmpty || decodeJson(text) != null,
       final FormData data => data.files.isEmpty,
       List<int>() || Stream() => false,
-      _ => true,
+      Map() || List() || num() || bool() => true,
+      _ => switch (jsonDecode(encodeWire(body))) {
+        final String text => decodeJson(text) != null,
+        _ => true,
+      },
     };
     if (!isChecked && !allowUnchecked) {
       throw const RuleException(
@@ -482,7 +486,8 @@ class _Cleaner {
     if (value == null || value is num || value is bool) return value;
     // An object of the app: what it becomes as JSON is what counts.
     final json = jsonDecode(encodeWire(value));
-    return json is String ? value : _clean(json, place);
+    final cleaned = _clean(json, place);
+    return json is String && cleaned == json ? value : cleaned;
   }
 }
 
