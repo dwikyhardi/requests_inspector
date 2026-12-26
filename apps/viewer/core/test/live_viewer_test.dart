@@ -375,6 +375,48 @@ void main() {
       expect(phone.savedAddress, isNull);
       await until(() => server.memory.phones.isEmpty);
     });
+
+    test('a phone that is not connected is forgotten there too', () async {
+      await connect();
+      await phone.disconnect();
+      await phone.forget();
+      expect(phone.savedAddress, isNull);
+      expect(phone.error, isNull);
+      await until(() => server.memory.phones.isEmpty);
+      await connect();
+      expect(server.memory.phones, hasLength(1));
+
+      await phone.disconnect();
+      network.cut();
+      await phone.forget();
+      expect(phone.savedAddress, isNull);
+      expect(phone.error, contains('Test computer still lists this phone'));
+      expect(server.memory.phones, hasLength(1));
+      network.restore();
+      await connect();
+      expect(phone.error, isNull);
+    });
+
+    test('a full viewer is not called unreachable', () async {
+      await connect();
+      await phone.disconnect();
+      final client = HttpClient()..badCertificateCallback = ((_, _, _) => true);
+      addTearDown(client.close);
+      for (var i = 0; i < 50; i++) {
+        final request = await client.postUrl(
+          Uri.parse('https://127.0.0.1:${server.phonePort}/pair'),
+        );
+        request.write(
+          jsonEncode({
+            'version': 1,
+            'secret': server.pairing.code.split('-').last,
+          }),
+        );
+        await (await request.close()).drain<void>();
+      }
+      await expectLater(phone.reconnect(), refused('Too many phones'));
+      expect(phone.canReconnect, isTrue);
+    });
   });
 
   group('reconnecting', () {
@@ -420,6 +462,60 @@ void main() {
         for (var i = 8; i <= 12; i++) 'https://example.com/$i',
       ]);
       expect(page.source('Phone')['dropped'], 7);
+    });
+
+    test('only requests that are lost count as dropped', () async {
+      final viewer = LiveViewer(
+        isAllowed: true,
+        onSentAgain: (_) {},
+        maxQueueLength: 3,
+      );
+      addTearDown(viewer.dispose);
+      await connect(viewer);
+      viewer.capture(details(0));
+      await until(() => page.entries.length == 1 && viewer.waitingCount == 0);
+
+      // Sent, and the computer says so late.
+      network.delayToPhone = const Duration(milliseconds: 800);
+      for (var i = 1; i <= 6; i++) {
+        viewer.capture(details(i));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await until(() => page.entries.length == 7);
+      expect(viewer.waitingCount, 3);
+      expect(viewer.droppedCount, 0);
+      await until(() => viewer.waitingCount == 0);
+      expect(viewer.droppedCount, 0);
+
+      // Sent, but it never arrived.
+      network
+        ..delayToPhone = Duration.zero
+        ..isSilent = true;
+      for (var i = 7; i <= 12; i++) {
+        viewer.capture(details(i));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      network.cut();
+      await until(() => viewer.status == LiveViewerStatus.reconnecting);
+      expect(viewer.droppedCount, 3);
+      network.restore();
+      await until(() => page.entries.length == 10);
+      expect(page.source('Phone')['dropped'], 3);
+    });
+
+    test('a late answer of the connection before changes nothing', () async {
+      await connect();
+      network.delayToPhone = const Duration(milliseconds: 500);
+      for (var i = 1; i <= 5; i++) {
+        phone.capture(details(i));
+      }
+      await until(() => page.entries.length == 5);
+      await connect();
+      for (var i = 101; i <= 107; i++) {
+        phone.capture(details(i));
+      }
+      await until(() => phone.waitingCount == 0);
+      await until(() => page.entries.length == 12);
     });
 
     test('a viewer that was closed is found again without a code', () async {
@@ -2024,6 +2120,71 @@ void main() {
       );
       expect(find.widgetWithText(TextField, 'Other'), findsNothing);
       expect(find.text('Connect'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      inspector = newInspector();
+    });
+
+    testWidgets('the open tab follows a link and leaves fields alone', (
+      tester,
+    ) async {
+      Finder field(String text) => find.widgetWithText(TextField, text);
+      await tester.runAsync(connect);
+      await tester.pumpWidget(app);
+      inspector.showLiveViewer();
+      await tester.pumpAndSettle();
+
+      inspector.showLiveViewer(link: 'https://example.com');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not a link from the viewer'), findsOneWidget);
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field('Phone'), '');
+      await tester.enterText(field('127.0.0.1:${network.port}'), '');
+      await tester.runAsync(() async {
+        phone.capture(details(1));
+        await until(() => phone.waitingCount == 0);
+      });
+      await tester.pumpAndSettle();
+      expect(field('Phone'), findsNothing);
+      expect(field('127.0.0.1:${network.port}'), findsNothing);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.runAsync(phone.disconnect);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      inspector.showLiveViewer(
+        link: 'requests-inspector://192.168.1.9:9394/?code=ABCD-EFGH',
+      );
+      await tester.pumpAndSettle();
+      expect(field('192.168.1.9:9394'), findsOneWidget);
+      expect(field('ABCD-EFGH'), findsOneWidget);
+      expect(find.textContaining('not a link from the viewer'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      inspector = newInspector();
+    });
+
+    testWidgets('one request is not called several', (tester) async {
+      await tester.runAsync(() async {
+        await connect();
+        await page.close();
+        await until(() => phone.isConnected && !phone.isSending);
+        phone.capture(details(1));
+      });
+      await tester.pumpWidget(app);
+      inspector.showLiveViewer();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('1 request is waiting. It is sent'),
+        findsOneWidget,
+      );
+      phone.capture(details(2));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('2 requests are waiting. They are sent'),
+        findsOneWidget,
+      );
+      await tester.runAsync(phone.disconnect);
       await tester.pumpWidget(const SizedBox());
       inspector = newInspector();
     });

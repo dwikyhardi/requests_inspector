@@ -350,6 +350,20 @@ void main() {
     });
   });
 
+  test('an address keeps its port, however it ends', () {
+    for (final (text, port) in [
+      ('192.168.1.5', LiveViewer.defaultPort),
+      ('192.168.1.5/', LiveViewer.defaultPort),
+      ('192.168.1.5:8000', 8000),
+      (' 192.168.1.5:8000/ ', 8000),
+      ('192.168.1.5:8000?a=1', 8000),
+      ('192.168.1.5:443', 443),
+      ('[::1]:8000/', 8000),
+    ]) {
+      expect(LiveViewer.parseAddress(text).port, port, reason: text);
+    }
+  });
+
   test('the pairing code forgives how it is typed, not what it says', () {
     final certificate = List.generate(100, (i) => i);
     final fingerprint = PairingCode.fingerprintOf(certificate);

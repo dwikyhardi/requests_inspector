@@ -19,6 +19,9 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
   final _name = TextEditingController();
   String? _error;
 
+  /// The saved address and name that were filled in last.
+  (String?, String?)? _filled;
+
   /// Shows the form although the phone remembers a computer.
   bool _isEditing = false;
 
@@ -47,11 +50,15 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
     final link = InspectorController().liveViewerLink;
     if (link == null) return;
     InspectorController().liveViewerLink = null;
-    _fillFrom(link);
+    setState(() => _fillFrom(link));
   }
 
-  /// So that nobody has to type the address and the name twice.
+  /// So that nobody has to type the address and the name twice. While the
+  /// person edits them, only when they were not known before.
   void _fillFromSaved() {
+    final saved = (_viewer.savedAddress, _viewer.savedPhoneName);
+    if (_isEditing && saved == _filled) return;
+    _filled = saved;
     if (_address.text.isEmpty) _address.text = _viewer.savedAddress ?? '';
     if (_name.text.isEmpty) _name.text = _viewer.savedPhoneName ?? '';
   }
@@ -62,6 +69,7 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       _address.text = address;
       _code.text = code;
       _isEditing = true;
+      _error = null;
     } on LiveViewerException catch (error) {
       _error = error.message;
     }
@@ -246,6 +254,9 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
     final isConnected = _viewer.isConnected;
     final isWaiting = _viewer.isWaitingForViewer;
     final dropped = _viewer.droppedCount;
+    final waiting = _viewer.waitingCount == 1
+        ? '1 request is waiting. It is sent when'
+        : '${_viewer.waitingCount} requests are waiting. They are sent when';
     return [
       Row(
         children: [
@@ -274,16 +285,15 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
         _viewer.isSending
             ? 'New requests are sent to this computer as they happen.'
             : isConnected
-            ? '${_viewer.waitingCount} requests are waiting. They are sent when '
-                  'the viewer is open in a browser there.'
-            : '${_viewer.waitingCount} requests are waiting. They are sent when '
-                  'the computer can be reached again.',
+            ? '$waiting the viewer is open in a browser there.'
+            : '$waiting the computer can be reached again.',
       ),
       if (isWaiting)
         const Text('Start requests_inspector_viewer there to connect.'),
       if (dropped > 0)
         Text(
-          '$dropped older requests were dropped, because only '
+          '${dropped == 1 ? '1 older request was' : '$dropped older requests were'} '
+          'dropped, because only '
           '${_viewer.maxQueueLength} requests or '
           '${_viewer.maxQueueBytes ~/ (1024 * 1024)} MB can wait.',
           style: const TextStyle(color: Colors.orange),
@@ -302,8 +312,11 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       ),
       if (_viewer.pausedCount > 0)
         Text(
-          '${_viewer.pausedCount} paused on the computer. They continue by '
-          'themselves if nobody answers.',
+          _viewer.pausedCount == 1
+              ? '1 paused on the computer. It continues by itself if nobody '
+                    'answers.'
+              : '${_viewer.pausedCount} paused on the computer. They continue by '
+                    'themselves if nobody answers.',
         ),
       if (_viewer.activeRules case final rules when rules.isNotEmpty) ...[
         const SizedBox(height: 8.0),
@@ -324,9 +337,10 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
         ),
       ],
       const SizedBox(height: 16.0),
+      _buildError(),
       ElevatedButton(
         style: _buttonStyle,
-        onPressed: _viewer.disconnect,
+        onPressed: () => _run(_viewer.disconnect),
         child: const Text('Disconnect'),
       ),
       _buildTextButton('Edit', _edit),
