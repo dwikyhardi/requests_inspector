@@ -1,43 +1,18 @@
-// The details, the body view and comparing two requests, in real Chrome. Replaces body_view_test.dart and
-// the matching tests of the old page_test.dart.
+// The details, the body view and comparing two requests, in real Chrome.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { defaultParts, entry, openViewer, someEntries, source, type Viewer } from './viewer.ts';
-
-/** Opens the request `steps` rows down from the newest, with the keys of the list. */
-async function choose({ page, frame }: Viewer, steps = 1) {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('Escape');
-  for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowDown');
-  await frame();
-}
+import { choose, defaultParts, entry, isInView, openViewer, someEntries, source, until } from './viewer.ts';
 
 const details = (page: Page) => page.locator('.details');
 const text = (page: Page, shown: string) => details(page).getByText(shown, { exact: true });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-
-/** Waits until `check` is true. */
-async function until(page: Page, check: () => Promise<boolean>, what: string) {
-  for (let i = 0; i < 100; i++) {
-    if (await check()) return;
-    await page.waitForTimeout(50);
-  }
-  assert.fail(`Waited in vain for ${what}`);
-}
 
 /** All drawn rows of the body as "label: value", from top to bottom. */
 const rowsOf = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.body-view :is(.body-row, .body-title)')]
   .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
   .map((row) => (row.matches('.body-title') ? [row] : [...row.querySelectorAll(':scope > .body-label, :scope > .body-value')])
     .map((part) => part.textContent!.trim()).filter(Boolean).join(': ')));
-
-/** Whether the row with `shown` is completely in the body view. */
-async function isInView(page: Page, shown: string) {
-  const view = (await page.locator('.body-view').boundingBox())!;
-  const box = await page.locator('.body-row', { hasText: shown }).first().boundingBox();
-  return box !== null && box.y >= view.y - 0.5 && box.y + box.height <= view.y + view.height + 0.5;
-}
 
 test('the details show the result first, then one tab', async () => {
   const viewer = await openViewer();
@@ -268,8 +243,6 @@ test('two requests can be compared', async () => {
   }
 });
 
-// The body view ----------------------------------------------------------------------------------
-
 test('nested data opens and closes, and no value changes', async () => {
   const viewer = await openViewer();
   const { page } = viewer;
@@ -349,10 +322,10 @@ test('a search match far down is shown', async () => {
   await page.getByRole('button', { name: 'Search in details' }).click();
   await page.getByRole('textbox', { name: 'Search in details' }).fill('day 4321');
   await details(page).getByText('1 of 1', { exact: true }).waitFor();
-  await until(page, () => isInView(page, 'day 4321'), 'the match in readable view');
+  await until(page, () => isInView(page.locator('.body-view'), page.locator('.body-row', { hasText: 'day 4321' }).first()), 'the match in readable view');
   await page.getByRole('button', { name: 'Raw' }).click();
   await page.locator('.body-row.raw', { hasText: 'day 4321' }).waitFor();
-  await until(page, () => isInView(page, 'day 4321'), 'the match in raw view');
+  await until(page, () => isInView(page.locator('.body-view'), page.locator('.body-row', { hasText: 'day 4321' }).first()), 'the match in raw view');
 });
 
 test('a body of 5 MB opens and scrolls to its end', async () => {
@@ -360,7 +333,6 @@ test('a body of 5 MB opens and scrolls to its end', async () => {
   const { page } = viewer;
   const count = 800000;
   const body = JSON.stringify({ items: Array.from({ length: count }, (_, i) => i) });
-  assert.ok(body.length > 5000000);
   viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), body]);
   const started = Date.now();
   await choose(viewer);

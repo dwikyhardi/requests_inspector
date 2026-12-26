@@ -1,8 +1,6 @@
 import { Component, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentProps, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 
-// Icons ---------------------------------------------------------------------------------------------
-
 // Material icons, Apache License 2.0.
 const icons = {
   dropDown: 'M7 10l5 5 5-5z',
@@ -20,8 +18,6 @@ const icons = {
 export type IconName = keyof typeof icons;
 export const Icon = ({ name }: { name: IconName }) => <svg className="icon-image" viewBox="0 0 24 24" aria-hidden="true"><path d={icons[name]} /></svg>;
 
-// Buttons -------------------------------------------------------------------------------------------
-
 type ButtonProps = ComponentProps<'button'> & { kind?: 'primary' | 'text' };
 export const Button = ({ kind, className = '', ...props }: ButtonProps) => <button type="button" className={`button ${kind ?? ''} ${className}`} {...props} />;
 
@@ -29,8 +25,6 @@ export const Button = ({ kind, className = '', ...props }: ButtonProps) => <butt
 export const IconButton = ({ icon, tip, className = '', ...props }: Omit<ButtonProps, 'kind'> & { icon: IconName; tip: string }) => (
   <button type="button" className={`button icon ${className}`} aria-label={tip} data-tip={tip} {...props}><Icon name={icon} /></button>
 );
-
-// Fields --------------------------------------------------------------------------------------------
 
 interface FieldProps { label?: string; error?: string | null; help?: string; mono?: boolean }
 function Field({ label, error, help, id, children }: FieldProps & { id: string; children: ReactNode }) {
@@ -58,22 +52,22 @@ export function TextField({ label, error, help, mono, placeholder = ' ', onText,
   );
 }
 
-/** Grows with its text up to a limit. The person can make it larger. */
-export function TextArea({ label, error, help, mono = true, onText, ...props }: ComponentProps<'textarea'> & FieldProps & { onText: (text: string) => void }) {
+/** Grows with its text up to a limit. */
+export function TextArea({ label, error, help, onText, ...props }: ComponentProps<'textarea'> & Omit<FieldProps, 'mono'> & { onText: (text: string) => void }) {
   const id = useId();
   return (
     <Field {...{ label, error, help, id }}>
-      <textarea autoComplete="off" spellCheck={false} placeholder=" " onChange={(event) => onText(event.target.value)} {...fieldProps({ error, help, mono }, id)} {...props} />
+      <textarea autoComplete="off" spellCheck={false} placeholder=" " onChange={(event) => onText(event.target.value)} {...fieldProps({ error, help }, id)} {...props} />
     </Field>
   );
 }
 
 /** `options` is the value and the text of each choice. */
-export function Select({ label, error, help, options, onText, ...props }: ComponentProps<'select'> & FieldProps & { options: readonly (readonly [value: string, text: string])[]; onText: (value: string) => void }) {
+export function Select({ label, options, onText, ...props }: ComponentProps<'select'> & { label?: string; options: readonly (readonly [value: string, text: string])[]; onText: (value: string) => void }) {
   const id = useId();
   return (
-    <Field {...{ label, error, help, id }}>
-      <select onChange={(event) => onText(event.target.value)} {...fieldProps({ error, help }, id)} {...props}>
+    <Field {...{ label, id }}>
+      <select onChange={(event) => onText(event.target.value)} {...props}>
         {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select>
       <Icon name="dropDown" />
@@ -88,33 +82,42 @@ export const Check = ({ onCheck, children, ...props }: CheckProps) => (
 /** Without `children` it needs an `aria-label`. */
 export const Switch = (props: CheckProps) => <Check role="switch" className="switch" {...props} />;
 
-// Menus ---------------------------------------------------------------------------------------------
+/** Opens `menu` below or above `button`, where there is room. */
+export function openMenu(menu: HTMLElement, button: HTMLElement) {
+  const at = button.getBoundingClientRect();
+  menu.showPopover();
+  const below = innerHeight - at.bottom - 14, above = at.top - 14;
+  const isBelow = below >= above || menu.scrollHeight <= below;
+  menu.style.maxHeight = `${isBelow ? below : above}px`;
+  menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = isBelow ? `${at.bottom + 6}px` : `${at.top - 6 - menu.offsetHeight}px`;
+  menu.focus();
+}
 
-const itemsOf = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('.menu-item:enabled')];
+/** Moves through the items of a menu, or closes it. */
+export function onMenuKey(event: KeyboardEvent<HTMLElement>, close: () => void) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('.menu-item:enabled')];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[event.key];
+  if (to !== undefined) items.at(to % items.length)?.focus();
+  else if (event.key === 'Escape' || event.key === 'Tab') close();
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 /** A button that opens a menu. Without a `label` it shows only `icon`. `children` are drawn only while it is open. */
-export function MenuButton({ label, icon = 'more', tip, children, onOpen, ...props }: Omit<ButtonProps, 'kind'> & { label?: string; icon?: IconName; tip: string; onOpen?: (isOpen: boolean) => void }) {
+export function MenuButton({ label, icon = 'more', tip, children, ...props }: Omit<ButtonProps, 'kind'> & { label?: string; icon?: IconName; tip: string }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
-    const place = () => {
-      const at = button.current!.getBoundingClientRect();
-      const below = innerHeight - at.bottom - 14, above = at.top - 14;
-      const isBelow = below >= above || menu.current!.scrollHeight <= below;
-      const style = menu.current!.style;
-      style.maxHeight = `${isBelow ? below : above}px`;
-      style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.current!.offsetWidth - 8))}px`;
-      style.top = isBelow ? `${at.bottom + 6}px` : `${at.top - 6 - menu.current!.offsetHeight}px`;
-    };
     const close = () => setIsOpen(false);
     // It would stay behind when the button moves away.
     const onScroll = (event: Event) => (event.target as Node).contains(button.current) && close();
-    menu.current!.showPopover();
-    place();
-    menu.current!.focus();
+    openMenu(menu.current!, button.current!);
     addEventListener('resize', close);
     addEventListener('scroll', onScroll, true);
     return () => {
@@ -126,16 +129,6 @@ export function MenuButton({ label, icon = 'more', tip, children, onOpen, ...pro
   const close = () => {
     setIsOpen(false);
     button.current?.focus();
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    const items = itemsOf(menu.current!);
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[event.key];
-    if (to !== undefined) items.at(to % items.length)?.focus();
-    else if (event.key === 'Escape' || event.key === 'Tab') close();
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
   };
 
   const shared = {
@@ -154,8 +147,8 @@ export function MenuButton({ label, icon = 'more', tip, children, onOpen, ...pro
       {label === undefined ? <IconButton icon={icon} tip={tip} {...shared} /> : <Button {...shared}>{label}<Icon name="dropDown" /></Button>}
       {isOpen && (
         <div
-          ref={menu} popover="auto" role="menu" aria-label={tip} tabIndex={-1} className="menu" onKeyDown={onKeyDown}
-          onToggle={(event) => { onOpen?.(event.newState === 'open'); if (event.newState === 'closed') setIsOpen(false); }}
+          ref={menu} popover="auto" role="menu" aria-label={tip} tabIndex={-1} className="menu" onKeyDown={(event) => onMenuKey(event, close)}
+          onToggle={(event) => { if (event.newState === 'closed') setIsOpen(false); }}
           onClick={(event) => { if ((event.target as Element).closest('.menu-item:enabled:not([data-stays-open])')) close(); }}
         >{children}</div>
       )}
@@ -173,13 +166,11 @@ export const MenuTitle = ({ children }: { children: ReactNode }) => <div classNa
 export const MenuNote = ({ children }: { children: ReactNode }) => <div className="menu-note">{children}</div>;
 export const MenuLine = () => <hr className="menu-line" />;
 
-// Two panes -----------------------------------------------------------------------------------------
-
 const handleStep = 16;
 
 /** Two panes with a line between them that can be dragged, or moved with the arrow keys. `first` has all the room without `second`. */
-export function SplitView({ isColumn = false, initialSize, minimum = 120, label, first, second }: {
-  isColumn?: boolean; initialSize: number; minimum?: number; label: string; first: ReactNode; second: ReactNode;
+export function SplitView({ isColumn = false, initialSize, label, first, second }: {
+  isColumn?: boolean; initialSize: number; label: string; first: ReactNode; second: ReactNode;
 }) {
   const split = useRef<HTMLDivElement>(null);
   const drag = useRef<{ at: number; size: number } | null>(null);
@@ -194,7 +185,7 @@ export function SplitView({ isColumn = false, initialSize, minimum = 120, label,
     return () => observer.disconnect();
   }, [isColumn]);
 
-  const least = Math.min(minimum, room / 2);
+  const least = Math.min(120, room / 2);
   const fit = (wanted: number) => Math.min(room - least, Math.max(least, wanted));
   const shown = fit(size);
   const place = (event: PointerEvent) => (isColumn ? event.clientY : event.clientX);
@@ -225,8 +216,6 @@ export function SplitView({ isColumn = false, initialSize, minimum = 120, label,
     </div>
   );
 }
-
-// Dialogs -------------------------------------------------------------------------------------------
 
 interface Open { id: number; content: ReactNode; close: () => void }
 let open: readonly Open[] = [];
@@ -296,8 +285,6 @@ function isOutside({ clientX: x, clientY: y }: PointerEvent, element: Element) {
   const { left, top, right, bottom } = element.getBoundingClientRect();
   return x < left || x > right || y < top || y > bottom;
 }
-
-// Messages and tooltips -----------------------------------------------------------------------------
 
 let display: (message: string) => void = () => {};
 /** A short message at the bottom for a few seconds. */
@@ -371,8 +358,6 @@ export class Unbroken extends Component<{ note: string; of: unknown; onBreak?: (
   componentDidCatch() { this.props.onBreak?.(); }
   render() { return this.state.isBroken ? <div className="note">{this.props.note}</div> : this.props.children; }
 }
-
-// Hooks ---------------------------------------------------------------------------------------------
 
 /** Draws the component again every second, for a countdown. */
 export function useEverySecond() {

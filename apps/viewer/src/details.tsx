@@ -15,7 +15,6 @@ import { model, useModel } from './store.ts';
 import { findMatches, isNothing, linesOf, queryFor, tabsOf } from './tabs.ts';
 import './details.css';
 
-/** Everything about one request. */
 export function Details({ entry }: { entry: Entry }) {
   const [loaded, setLoaded] = useState<{ entry: Entry; parts: string[]; gone?: PartsGone } | null>(null);
   const [missing, setMissing] = useState<number | null>(null);
@@ -190,7 +189,7 @@ function Header({ entry, parts, gone }: { entry: Entry; parts: string[] | null; 
       <div className="details-address-row">
         <AddressText text={`${entry.method} ${address}`} />
         <Button kind="text" className="details-small-button" onClick={() => void copyText(address, 'Address')}>Copy</Button>
-        <MenuButton icon="more" tip="Copy or save more" className="details-small-button">
+        <MenuButton tip="Copy or save more" className="details-small-button">
           {entry.method !== 'WS' && <MenuItem onClick={() => void copyAsCurl(entry)}>Copy as cURL</MenuItem>}
           <MenuItem disabled={!parts} onClick={() => void saveHar([entry], 'this request', `request-${entry.id}.har`)}>Save as HAR…</MenuItem>
           {parts && ([['request', 2], ['response', 5]] as const).map(([name, part]) => !isNothing(parts[part]!) && (
@@ -235,7 +234,7 @@ function AddressText({ text }: { text: string }) {
   return (
     <div className="details-address">
       <p ref={element} className={`value ${isWhole ? '' : 'clamped'}`}>
-        {/* Lines may break after each slash of the path, as on the old page. */}
+        {/* Lines may break after each slash of the path. */}
         {text.split(/(?<=[^/:]\/)(?!\/)/).map((piece, at) => <Fragment key={at}>{at > 0 && <wbr />}{piece}</Fragment>)}
       </p>
       {isLong && <Button kind="text" onClick={() => setIsWhole(!isWhole)}>{isWhole ? 'Show less' : 'Show the whole address'}</Button>}

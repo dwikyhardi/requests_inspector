@@ -20,7 +20,6 @@
   --slow: #cf8e6d;
   --problem: #f75464;
   --changed: #c77dbb;
-  --waiting: var(--link);
   /* Behind the chosen item on the left, and behind what waits for an answer. */
   --chosen: rgb(86 168 245 / 10%);
   --changed-banner: rgb(199 125 187 / 15%);
@@ -66,7 +65,6 @@ h1, h2, h3, p, dl, dd, dt { margin: 0; font: inherit; }
 .slow { color: var(--slow); }
 .problem { color: var(--problem); }
 .changed { color: var(--changed); }
-.waiting { color: var(--waiting); }
 
 /* There is always a word next to it. */
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -110,7 +108,6 @@ input, select, textarea { font: inherit; color: inherit; }
 .field > .icon-image { position: absolute; right: 10px; top: calc((var(--control) - 1.125rem) / 2); pointer-events: none; }
 .field > :is(input, select, textarea):focus { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
 .field > :is(input, select, textarea):disabled { color: var(--quiet); cursor: default; }
-.field > .mono { font: var(--mono); }
 .field.invalid > :is(input, select, textarea) { border-color: var(--problem); }
 ::placeholder { color: var(--quiet); opacity: 1; }
 /* The label is inside an empty field, and on its border otherwise. */
@@ -176,8 +173,7 @@ dialog::backdrop { background: rgb(0 0 0 / 54%); }
 .dialog-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 23px 7px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 16px 23px 23px; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
-.row { display: flex; align-items: flex-start; gap: 10px; }
-.row > .grow, .grow { flex: 1; min-width: 0; }
+.grow { flex: 1; min-width: 0; }
 
 /* Two panes with a line between them that can be dragged ----------------------------------------- */
 

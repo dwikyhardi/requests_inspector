@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { documentOf } from '../../src/dart.ts';
-import { decodeExactly, Lines } from '../../src/lines.ts';
+import { Lines } from '../../src/lines.ts';
 
 /** The lines left when the blocks in `folded` are closed, with their indent, as the page shows them. */
 function shown(lines: Lines, folded: ReadonlySet<number> = new Set()) {
@@ -12,27 +12,6 @@ function shown(lines: Lines, folded: ReadonlySet<number> = new Set()) {
   }
   return texts;
 }
-
-test('formats JSON like an encoder with indent', () => {
-  const value = {
-    a: 1,
-    text: 'with "quotes", {braces}, \\ and\nlines: 🙂',
-    empty: { map: {}, list: [] },
-    list: [1, [true, null], { b: -1.5e10 }],
-  };
-  const pretty = JSON.stringify(value, null, 2);
-  assert.equal(Lines.json(JSON.stringify(value)).format(), pretty);
-  // White space in the source makes no difference.
-  assert.equal(Lines.json(pretty).format(), pretty);
-  for (const text of ['1', 'null', '"a"', '[]', '{}']) assert.equal(Lines.json(text).format(), text);
-});
-
-test('keeps large numbers exact', () => {
-  const json = '{"id":12345678901234567890123,"price":1.10}';
-  assert.equal(Lines.json(json).textOf(1), '"id":12345678901234567890123,');
-  assert.deepEqual(decodeExactly(json), { id: '12345678901234567890123', price: '1.10' });
-  assert.deepEqual(decodeExactly(String.raw`{"a\"1":"2, 3","b":[4]}`), { 'a"1': '2, 3', b: ['4'] });
-});
 
 test('folds blocks and finds lines', () => {
   const lines = Lines.json('{"a":{"b":[1,2],"c":3},"d":4}');

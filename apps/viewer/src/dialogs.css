@@ -16,7 +16,7 @@ a.button { text-decoration: none; }
 /* Shortcuts ------------------------------------------------------------------------------------- */
 
 .shortcuts { border-collapse: collapse; }
-.shortcuts th { padding: 4px 32px 4px 0; font-weight: 700; text-align: left; white-space: pre; vertical-align: top; }
+.shortcuts th { padding: 4px 32px 4px 0; text-align: left; white-space: pre; vertical-align: top; }
 .shortcuts td { padding: 4px 0; }
 
 /* Fields ---------------------------------------------------------------------------------------- */
@@ -33,7 +33,7 @@ a.button { text-decoration: none; }
 }
 
 /* Lines of 1.25rem, and the padding and border of a field. */
-.field > textarea.address-area { min-height: var(--control); resize: none; padding-block: calc((var(--control) - 1.25rem - 2px) / 2); }
+.field > textarea.address-area { min-height: var(--control); padding-block: calc((var(--control) - 1.25rem - 2px) / 2); }
 .field > textarea.editor-part { min-height: calc(2.5rem + 18px); max-height: calc(17.5rem + 18px); }
 .field > textarea.rule-headers { min-height: calc(2.5rem + 18px); max-height: calc(10rem + 18px); }
 .field > textarea.rule-body { min-height: calc(5rem + 18px); max-height: calc(17.5rem + 18px); }

@@ -1,4 +1,5 @@
 // The rows of the timeline and what is drawn in them. Times are in milliseconds since 1970.
+import { lastWhere } from './lines.ts';
 import type { Entry } from './model.ts';
 import type { Kind } from './words.ts';
 
@@ -27,13 +28,7 @@ export class Lane {
 
   /** The number of requests that were sent at `time` or before. */
   indexAfter(time: number) {
-    let low = 0, high = this.#starts.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (this.#starts[middle]! <= time) low = middle + 1;
-      else high = middle;
-    }
-    return low;
+    return lastWhere(this.#starts.length + 1, (i) => this.#starts[i - 1]! <= time);
   }
 
   /** Requests that start less than `gap` after each other become one, because their dots would cover each other. */
@@ -52,13 +47,7 @@ export class Lane {
   /** The `pills` with a part between `from` and `to`. */
   pillsBetween(from: number, to: number, gap: number) {
     const all = this.pills(gap), first = from - this.#longest - gap, found: Pill[] = [];
-    let low = 0, high = all.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (all[middle]!.start < first) low = middle + 1;
-      else high = middle;
-    }
-    for (let i = low; i < all.length && all[i]!.start <= to; i++) {
+    for (let i = lastWhere(all.length + 1, (i) => all[i - 1]!.start < first); i < all.length && all[i]!.start <= to; i++) {
       if (Math.max(all[i]!.end, all[i]!.start + gap / 2) >= from) found.push(all[i]!);
     }
     return found;
@@ -95,7 +84,7 @@ export class Lanes {
 
   /** Adds what is new in `shown`, or starts again when it became another list. `startOf` is by the clock of this computer. */
   update(shown: readonly Entry[], version: number, startOf: (entry: Entry) => number) {
-    if (version !== this.#version || shown.length < this.#count) {
+    if (version !== this.#version) {
       this.#version = version;
       this.list = [];
       this.#byArea = new Map();

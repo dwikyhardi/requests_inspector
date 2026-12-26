@@ -3,12 +3,10 @@ import { confirmSave } from './ask.tsx';
 import { Button, Check, Dialog, MenuButton, MenuItem, Select, show, showMessage, Switch, TextArea, TextField } from './controls.tsx';
 import { formatBytes } from './format.ts';
 import { fieldsOf, foundNamesOf, isBodyTooLarge, matchCountOf, oneLine, ruleOf, speeds, type RuleFields } from './forms.ts';
-import { editableMethods, whyNotControl, type Entry, type Source } from './model.ts';
+import { editableMethods, toggled, whyNotControl, type Entry, type Source } from './model.ts';
 import { readRules, Rule, ruleTypes, writeRules, type RuleType } from './rules.ts';
 import { model, useModel } from './store.ts';
 import './dialogs.css';
-
-const types = Object.keys(ruleTypes) as RuleType[];
 
 /** Everything the person made to change the requests of one phone. */
 export async function showRules(source: Source): Promise<void> {
@@ -38,7 +36,7 @@ const showEditor = (source: Source, rule: Rule, turnsOn: boolean, example?: Entr
 const useSource = (source: Source) => useModel((model) => model.sourceWithId(source.id));
 
 /** Whether the dialog is still open after waiting. */
-function useIsOpen() {
+export function useIsOpen() {
   const isOpen = useRef(true);
   useEffect(() => {
     isOpen.current = true;
@@ -46,8 +44,6 @@ function useIsOpen() {
   }, []);
   return isOpen;
 }
-
-// The list ---------------------------------------------------------------------------------------
 
 function RulesDialog({ source: first, onClose }: { source: Source; onClose: () => void }) {
   const live = useSource(first);
@@ -86,16 +82,15 @@ function RulesDialog({ source: first, onClose }: { source: Source; onClose: () =
       if (isOpen.current) setError((problem as Error).message);
     }
   };
-  const without = (id: string) => new Set([...activeIds].filter((other) => other !== id));
 
   return (
     <Dialog
       title={<>Changes on <span className="value">{source.name}</span></>} width={688} onClose={onClose}
       actions={<>
         <MenuButton label="Add" tip="Add" disabled={!canChange}>
-          {types.map((type) => <MenuItem key={type} onClick={() => void showEditor(source, Rule.from(type), true)}>{ruleTypes[type].title}</MenuItem>)}
+          {(Object.keys(ruleTypes) as RuleType[]).map((type) => <MenuItem key={type} onClick={() => void showEditor(source, Rule.from(type), true)}>{ruleTypes[type].title}</MenuItem>)}
         </MenuButton>
-        <MenuButton icon="more" tip="Files">
+        <MenuButton tip="Files">
           <MenuItem disabled={!rules.length} onClick={() => void save()}>Save to a file…</MenuItem>
           <MenuItem disabled={!canChange} onClick={() => void load()}>Load from a file…</MenuItem>
         </MenuButton>
@@ -114,13 +109,13 @@ function RulesDialog({ source: first, onClose }: { source: Source; onClose: () =
             const isOn = activeIds.has(rule.id);
             return (
               <li key={rule.id}>
-                <Switch aria-label={rule.summary} checked={isOn} disabled={!canChange} onCheck={(on) => void set(rules, on ? new Set([...activeIds, rule.id]) : without(rule.id))} />
+                <Switch aria-label={rule.summary} checked={isOn} disabled={!canChange} onCheck={() => void set(rules, toggled(activeIds, rule.id))} />
                 <span className={`grow value rule-summary ${isOn ? '' : 'quiet'}`}>{rule.summary}</span>
                 <MenuButton icon="moreVertical" tip={`More for “${rule.summary}”`} disabled={!canChange}>
                   <MenuItem onClick={() => void showEditor(source, rule, false)}>Edit…</MenuItem>
                   <MenuItem disabled={index === 0} onClick={() => move(index, index - 1)}>Move up</MenuItem>
                   <MenuItem disabled={index === rules.length - 1} onClick={() => move(index, index + 1)}>Move down</MenuItem>
-                  <MenuItem onClick={() => void set(rules.filter((other) => other !== rule), without(rule.id))}>Remove</MenuItem>
+                  <MenuItem onClick={() => void set(rules.filter((other) => other !== rule))}>Remove</MenuItem>
                 </MenuButton>
               </li>
             );
@@ -131,8 +126,6 @@ function RulesDialog({ source: first, onClose }: { source: Source; onClose: () =
     </Dialog>
   );
 }
-
-// The editor of one rule -------------------------------------------------------------------------
 
 interface EditorProps { source: Source; rule: Rule; turnsOn: boolean; example?: Entry | undefined; onClose: () => void }
 

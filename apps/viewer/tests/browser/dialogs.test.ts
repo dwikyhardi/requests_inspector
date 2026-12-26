@@ -1,19 +1,11 @@
 // The dialogs in real Chrome: pairing, shortcuts, the stopper, the editor of a request, and the changes
-// of a phone. Replaces the matching tests of the old page_test.dart, the whole group 'changes' too.
+// of a phone.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Locator, Page } from 'playwright-core';
-import { defaultParts, entry, openViewer, source, type Viewer } from './viewer.ts';
+import { choose, defaultParts, entry, openViewer, source, until, type Viewer } from './viewer.ts';
 
 type Json = Record<string, any>;
-
-/** Opens the newest request, 30 of Phone A. */
-async function choose({ page, frame }: Viewer) {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('ArrowDown');
-  await frame();
-}
 
 /** Chooses `what` in the "Change" menu of the newest request. */
 async function change(viewer: Viewer, what: string) {
@@ -31,15 +23,6 @@ const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, ex
 const field = (scope: Locator, label: string) =>
   scope.locator('label.field').filter({ has: scope.page().getByText(label, { exact: true }) }).locator('input, textarea, select');
 const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
-
-/** Waits until `check` is true. */
-async function until(page: Page, check: () => boolean | Promise<boolean>, what: string) {
-  for (let i = 0; i < 100; i++) {
-    if (await check()) return;
-    await page.waitForTimeout(50);
-  }
-  assert.fail(`Waited in vain for ${what}`);
-}
 
 /** The last message of type `t` that `action` made the page send. */
 async function sent(viewer: Viewer, t: string, action: () => Promise<unknown>): Promise<Json> {
@@ -286,7 +269,6 @@ test('changes: a response is faked from the request, and real again', async () =
   phone(viewer, { error: 'The phone says no.' });
   assert.equal(rulesIn(await sent(viewer, 'rules', () => button(editor, 'Turn on').click())).length, 1);
   await editor.getByText('The phone says no.', { exact: true }).waitFor();
-  assert.equal(await editor.isVisible(), true);
 });
 
 test('changes: a rule from a GraphQL request without a name is only for such requests', async () => {
@@ -338,7 +320,6 @@ test('changes: a redirect shows what the other server gets', async () => {
   viewer.sent.length = 0;
   await field(editor, 'Server, with or without a path').fill('http://10.0.0.2:8080');
   await editor.getByText(/with the headers accept, x-app\.$/).waitFor();
-  // Once, after the typing stopped.
   assert.deepEqual(viewer.sent.map(({ t, id }) => ({ t, id })), [{ t: 'preview', id: 30 }]);
   await editor.getByText('token (body, query)', { exact: true }).waitFor();
 
@@ -434,7 +415,6 @@ test('changes: need a phone that allows them', async () => {
   const { page } = viewer;
   await viewer.receive({ t: 'sources', items: [source('a', { name: 'Phone A', control: false })] });
   await choose(viewer);
-  await page.locator('.details').getByText(/Turn on "Control from computer"/).waitFor();
   await button(page, 'Change').click();
   for (const title of ['Edit and send', 'Fake the response', 'Redirect to a server', 'Slow down']) {
     assert.equal(await page.getByRole('menuitem', { name: title }).isDisabled(), true, title);

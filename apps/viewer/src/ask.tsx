@@ -6,7 +6,7 @@ import { urlOf } from './format.ts';
 const ask = async (title: string, action: string, content: ReactNode) =>
   (await show<boolean>((close) => (
     <Dialog
-      title={title} className="question" onClose={close}
+      title={title} onClose={close}
       actions={<>
         {/* Enter must never confirm by accident. */}
         <Button kind="text" autoFocus onClick={() => close(false)}>Cancel</Button>

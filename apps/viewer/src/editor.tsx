@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { confirmSendAgain } from './ask.tsx';
 import { Button, Dialog, Select, show, TextArea, TextField, useEverySecond } from './controls.tsx';
 import { addressOf } from './dart.ts';
 import { timeUntil } from './format.ts';
 import { editorParts, editsOf, oneLine } from './forms.ts';
 import { editableMethods, PausedEntry, type Entry } from './model.ts';
+import { useIsOpen } from './rules-dialog.tsx';
 import { model, useModel } from './store.ts';
 import './dialogs.css';
 
@@ -29,13 +30,9 @@ function Editor({ entry, parts, onClose }: { entry: Entry; parts: string[]; onCl
   const [isSending, setIsSending] = useState(false);
   const current = useModel((model) => paused && (model.paused.find((other) => other.key === paused.key) ?? null));
   const isGone = paused !== null && current === null && !isSending;
-  const isOpen = useRef(true);
+  const isOpen = useIsOpen();
 
-  useEffect(() => {
-    isOpen.current = true;
-    if (paused) model.hold(paused);
-    return () => void (isOpen.current = false);
-  }, []);
+  useEffect(() => { if (paused) model.hold(paused); }, []);
 
   const send = async () => {
     const result = editsOf(entry, fields, { texts, method, url, status });

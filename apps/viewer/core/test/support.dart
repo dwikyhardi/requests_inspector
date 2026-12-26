@@ -9,12 +9,11 @@ import 'package:requests_inspector_viewer/src/viewer_server.dart';
 /// Waits until [test] is true, without a fixed delay.
 Future<void> until(
   bool Function() test, {
-  String? reason,
   Duration timeout = const Duration(seconds: 20),
 }) async {
   final watch = Stopwatch()..start();
   while (!test()) {
-    if (watch.elapsed > timeout) fail('Timed out: ${reason ?? 'condition'}');
+    if (watch.elapsed > timeout) fail('Timed out');
     await Future<void>.delayed(const Duration(milliseconds: 5));
   }
 }
@@ -199,12 +198,8 @@ class TestPage {
         sources = items();
       case 'paused':
         paused = items();
-      case 'all':
-        entries.clear();
-        for (final entry in items()) {
-          entries[entry['id'] as int] = entry;
-        }
-      case 'entries':
+      case 'all' || 'entries':
+        if (message['t'] == 'all') entries.clear();
         for (final entry in items()) {
           entries[entry['id'] as int] = entry;
         }

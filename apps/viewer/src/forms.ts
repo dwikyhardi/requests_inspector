@@ -1,16 +1,13 @@
 // What the fields of the editors make: the changed parts of a request, and a rule. Without React, for the tests.
 import { formOf } from './dart.ts';
-import { Lines } from './lines.ts';
 import { PausedEntry, type Edits, type Entry } from './model.ts';
-import { maxEditableLength, Rule, type RuleJson, type RuleType } from './rules.ts';
+import { bodyTextOf, maxEditableLength, Rule, type RuleJson, type RuleType } from './rules.ts';
 
 /** A long address wraps in its field, but it is one line. */
 export const oneLine = (text: string) => text.replace(/[\r\n]+/g, '');
 
-/** A whole number as `int.tryParse` of the old page reads it, or null. */
+/** A whole number, or null. */
 export const integerOf = (text: string) => (/^[+-]?\d+$/.test(text.trim()) ? Number(text.trim()) : null);
-
-// The editor of a request -----------------------------------------------------------------------
 
 /** One part of a request in the editor, as text. */
 export interface EditorPart {
@@ -34,7 +31,7 @@ export function editorParts(entry: Entry, parts: readonly string[]): EditorPart[
       note: formOf(json)
         ? `${label}: form data can not be edited here. It is sent unchanged.`
         : isTooLarge || entry.cut.includes(name) ? `${label}: too large to edit here. It is sent unchanged.` : null,
-      before: json === 'null' || isTooLarge ? '' : json.startsWith('"') ? JSON.parse(json) : Lines.json(json).format(),
+      before: isTooLarge ? '' : bodyTextOf(json),
     };
   };
   if (entry instanceof PausedEntry && entry.isResponse) return [part('responseHeaders', 'Headers', parts[4]!), part('responseBody', 'Response body', parts[5]!)];
@@ -95,8 +92,6 @@ export function editsOf(entry: Entry, parts: readonly EditorPart[], fields: Edit
   }
   return { edits: error || errors.some(Boolean) ? null : edits, errors, error };
 }
-
-// The editor of a rule --------------------------------------------------------------------------
 
 /** What the fields of the rule editor hold. An empty method is every method. */
 export interface RuleFields {

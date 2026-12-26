@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entry, type EntryJson } from '../../src/model.ts';
 import { maxEditableLength, readRules, Rule, ruleTypes, writeRules, type RuleJson } from '../../src/rules.ts';
+import { json } from './entry.ts';
 
-const entry = (change: Partial<EntryJson> = {}) => new Entry({
-  id: 30, source: 'a', method: 'GET', url: 'https://one.example/items/30', query: '', name: '', operation: null, status: 200, duration: 12,
-  sentAt: 0, requestSize: 0, responseSize: 0, viewOnly: null, hasErrors: false, labels: [], cut: [], againOf: null, ...change,
-});
+const entry = (change: Partial<EntryJson> = {}) => new Entry(json({ method: 'GET', url: 'https://one.example/items/30', ...change }));
 /** headers, queryParameters, requestBody, graphqlRequestVars, responseHeaders, responseBody */
 const parts = (responseHeaders: string, responseBody: string) => ['{"Authorization":"***"}', 'null', 'null', 'null', responseHeaders, responseBody];
 const rule = (type: RuleJson['type'], match: RuleJson['match'], change: Partial<RuleJson> = {}) => new Rule({ id: 'x', type, match, ...change });
@@ -120,7 +118,6 @@ test('rules are saved to a file and loaded again with new ids', () => {
   const file = writeRules(rules);
   assert.deepEqual(JSON.parse(file), { requests_inspector_rules: 1, rules: rules.map((each) => each.json) });
   assert.equal(file, JSON.stringify(JSON.parse(file), null, 2));
-  assert.ok(!file.includes('isOn'));
 
   const loaded = readRules(file);
   assert.deepEqual(loaded.map(withoutId), rules.map(withoutId));

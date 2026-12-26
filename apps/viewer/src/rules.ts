@@ -52,7 +52,7 @@ export class Rule {
         ? {
             status: entry?.status || 200,
             headers: parts ? headersToFake(parts[4]!) : { 'content-type': 'application/json' },
-            body: !parts || entry!.cut.includes('responseBody') ? '' : textOf(parts[5]!),
+            body: !parts || entry!.cut.includes('responseBody') ? '' : bodyTextOf(parts[5]!),
           }
         : type === 'redirect' ? { to: '' } : { delay: 2000 }),
     });
@@ -98,7 +98,7 @@ function headersToFake(json: string): Record<string, unknown> {
 export const maxEditableLength = 200000;
 
 /** A body as text. JSON is written over several lines, so that it can be changed. */
-const textOf = (json: string): string =>
+export const bodyTextOf = (json: string): string =>
   json === 'null' ? '' : json.startsWith('"') ? JSON.parse(json) : json.length > maxEditableLength ? json : Lines.json(json).format();
 
 const fileKey = 'requests_inspector_rules';

@@ -2,10 +2,10 @@
 import type { Entry } from './model.ts';
 
 /** From here on a request counts as slow, in milliseconds. */
-export const slowAfter = 2000;
+const slowAfter = 2000;
 
 /** What a result means, for its color and for "Show only". Also the name of its CSS class. */
-export type Kind = 'worked' | 'slow' | 'problem' | 'changed' | 'waiting';
+export type Kind = 'worked' | 'slow' | 'problem' | 'changed';
 /** How a request ended. `details` is the same as `text` with more room. */
 export interface Result { kind: Kind; text: string; details: string }
 
@@ -125,7 +125,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const short = new Set(['id', 'ids', 'url', 'uri', 'api', 'sms', 'otp', 'qr', 'ip', 'pdf', 'uuid', 'faq', 'gps', 'html']);
 /** `basketItems`, `basket-items` and `basket_items` become `basket items`. */
-export const splitWords = (name: string) => name
+const splitWords = (name: string) => name
   .replace(/([a-z\d])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => `${a ?? c} ${b ?? d}`)
   .replace(/[_-]+/g, ' ')
   .trim()
@@ -137,7 +137,7 @@ export const splitWords = (name: string) => name
 export const labelOf = (field: string) => (/^[a-zA-Z][a-zA-Z\d]*([_-][a-zA-Z\d]+)*$/.test(field) ? capital(splitWords(field)) : field);
 
 /** The last word of `words` for one thing: `basket items` is `basket item`. */
-export function singular(words: string): string {
+function singular(words: string): string {
   const space = words.lastIndexOf(' ') + 1;
   return words.slice(0, space) + singularWord(words.slice(space));
 }

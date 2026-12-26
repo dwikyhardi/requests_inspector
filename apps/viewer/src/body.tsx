@@ -4,8 +4,6 @@ import { Icon, textScale } from './controls.tsx';
 import { copyableOf } from './dart.ts';
 import { readableValue, side, type Metrics, type RowLayout, type Section, type SectionMatch } from './tabs.ts';
 
-// Widths of characters -------------------------------------------------------------------------------
-
 /**
  * Measures each character once, which is much faster than laying out a large text, and exact enough
  * to divide it into rows. The page turns off kerning and ligatures, so the widths add up.
@@ -64,8 +62,6 @@ function useMetrics(): Metrics | null {
   return metrics?.scale === scale ? metrics : (metrics = new TextMetrics(scale));
 }
 
-// What a row shows ----------------------------------------------------------------------------------
-
 interface Piece { text: string; className?: string }
 
 /** The label of a row, if it has a place for one, and its value in pieces. What is copied of a row is the same. */
@@ -122,7 +118,6 @@ function marked(text: string, query: RegExp | null): ReactNode {
     nodes.push(<mark key={match.index}>{match[0]}</mark>);
     end = match.index + match[0].length;
   }
-  if (!nodes.length) return text;
   if (end < text.length) nodes.push(text.slice(end));
   return nodes;
 }
@@ -163,8 +158,6 @@ const BodyRow = memo(function BodyRow({ section, index, layout, row, top, query,
     </div>
   );
 });
-
-// The view ------------------------------------------------------------------------------------------
 
 const top = 14, bottom = 20;
 /** Browsers can not make an element much higher. Above this, the scroll bar shows a part of the content. */
@@ -280,7 +273,7 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
     event.stopPropagation();
     if (!isHuge) return;
     event.preventDefault();
-    moveTo(step === Infinity ? Infinity : step === -Infinity ? 0 : latest.current.offset + step);
+    moveTo(latest.current.offset + step);
   };
 
   // Keeps the offset when the view becomes high or low.
@@ -313,10 +306,8 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
     shownMatch.current = match;
     const section = sections[match.section]!;
     section.reveal(section.lines.lineAt(match.start));
-    let offset = top + titleHeight(match.section);
-    for (let i = 0; i < match.section; i++) offset += titleHeight(i) + sections[i]!.layoutFor(width, metrics).height;
     const layout = section.layoutFor(width, metrics);
-    offset += layout.offsetOf(layout.rowOfText(match.start));
+    const offset = rowTops[match.section]! + layout.offsetOf(layout.rowOfText(match.start));
     redraw();
     const at = latest.current.offset, viewport = size.height;
     if (offset >= at + 10 && offset < at + viewport - 40) return;

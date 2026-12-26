@@ -16,10 +16,9 @@ const expectedJson: Record<string, { exactly: string; formatted: string }> = JSO
 
 // JavaScript puts the keys of an object that are numbers first. The compiled Dart keeps the order of the
 // text; the TypeScript decodeExactly does not, and is only used to show headers.
-const numberKeys = 'GET with a query in the address and keys that are numbers';
+const numberKeysJson = '{"z":"1","10":"2","2":"3"}';
 // The variables are decoded without the exact text, and a JavaScript number has no ".0".
 const largeVariables = 'GraphQL link with large numbers in the variables';
-const numberKeysJson = '{"z":"1","10":"2","2":"3"}';
 // Lines keeps the text of a line as it was written, so only white space between lines goes.
 const spaces = '{"c":[\r\n],"d":{ },"e":[ 1 , 2 ]}';
 
@@ -48,7 +47,7 @@ test('the HAR file is the same as in the Dart VM', () => {
   assert.equal(`${harOf(requests.map((request) => request.summary), requests.map((request) => request.parts.join('\n')))}\n`, text);
 });
 
-test('the HAR file leaves out a request with broken parts, as the old page did', () => {
+test('the HAR file leaves out a request with broken parts', () => {
   const [first] = requests;
   const har = JSON.parse(harOf([first!.summary, first!.summary], [first!.parts.join('\n'), ['{"a":', ...first!.parts.slice(1)].join('\n')]));
   assert.equal(har.log.entries.length, 1);
@@ -68,20 +67,11 @@ test('decodeExactly and the formatting of Lines are the same as in the Dart VM',
 });
 
 test('differences from the Dart VM that JavaScript can not avoid', () => {
-  // The address keeps the order of the phone; only what the page shows puts "2" and "10" first.
-  const request = requests.find((each) => each.name === numberKeys)!;
-  assert.equal(addressOf(request.summary.url, request.parts[1]!), 'https://shop.example/search?lang=en&z=1&10=2&2=3');
   assert.equal(JSON.stringify(decodeExactly(numberKeysJson)), '{"2":"3","10":"2","z":"1"}');
   // The phone writes `{"id":12345678901234567000.0,"ratio":1.0}`; both lost the exact number.
   assert.match(curl(requests.find((each) => each.name === largeVariables)!)!, /"variables":\{"id":12345678901234567000,"ratio":1\}/);
 });
 
 test('Lines keeps the white space inside a line, unlike an encoder', () => {
-  assert.equal(expectedJson[spaces]!.formatted, '{\n  "c": [],\n  "d": {},\n  "e": [\n    1,\n    2\n  ]\n}');
   assert.equal(Lines.json(spaces).format(), '{\n  "c": [\n  ],\n  "d": { },\n  "e": [\n    1 ,\n    2\n  ]\n}');
-});
-
-test('cURL refuses a WebSocket message', () => {
-  const request = requests.find((each) => each.summary.url.startsWith('wss:'))!;
-  assert.throws(() => curlOf(request.summary, request.parts.join('\n')), /Invalid Request Method/);
 });

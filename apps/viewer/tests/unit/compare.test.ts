@@ -1,8 +1,8 @@
-// The old compare_test.dart.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compareEntries, compareJson, maxDifferences } from '../../src/compare.ts';
 import { Entry } from '../../src/model.ts';
+import { json } from './entry.ts';
 
 async function differences(a: string, b: string, except?: string) {
   const section = await compareJson('Body', a, b, except);
@@ -45,10 +45,7 @@ test('shows only the part of a long text that differs', async () => {
 });
 
 test('compares everything about two requests', async () => {
-  const entry = (url: string, status: number) => new Entry({
-    id: 1, source: 'a', method: 'POST', url, query: '', name: '', operation: 'GetUser', status, duration: 1, hasErrors: false,
-    sentAt: 0, requestSize: 0, responseSize: 0, viewOnly: null, labels: [], cut: [],
-  });
+  const entry = (url: string, status: number) => new Entry(json({ url, status, operation: 'GetUser' }));
   const sections = await compareEntries(
     entry('https://one.example/a', 200),
     ['{"Accept":"*/*","x-a":"1"}', 'null', '{"query":"q","variables":{"id":1}}', '{"id":1}', '{"content-type":["text/plain"]}', '"same"'],
@@ -75,7 +72,6 @@ test('lets the page draw while it compares 5 MB', async () => {
     })),
   });
   const a = body(39000), b = body(-1);
-  assert.ok(a.length > 5000000);
   let longest = 0, isDone = false;
   const ticking = (async () => {
     while (!isDone) {

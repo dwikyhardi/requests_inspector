@@ -35,7 +35,6 @@
 .request > .phone { flex: none; width: 6.875rem; color: var(--quiet); }
 .request > .result { flex: none; width: 7.625rem; font-weight: 500; }
 .request > .took { flex: none; width: 3rem; color: var(--quiet); }
-.request > .dot { overflow: visible; }
 .request .again { margin-left: 0.5rem; }
 .request:hover { background: var(--hover); }
 .request[aria-selected='true'] { background: var(--selected); }

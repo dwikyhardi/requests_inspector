@@ -16,17 +16,15 @@ function Comparison({ first, second, onClose }: { first: Entry; second: Entry; o
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let isOpen = true;
     (async () => {
       try {
         const [a, b] = await Promise.all([model.loadParts(first), model.loadParts(second)]);
         const compared = await compareEntries(first, a, second, b);
-        if (isOpen) setSections(compared);
+        setSections(compared);
       } catch {
-        if (isOpen) setError('One of these requests is no longer in the viewer.');
+        setError('One of these requests is no longer in the viewer.');
       }
     })();
-    return () => void (isOpen = false);
   }, [first, second]);
 
   const different = sections?.filter((section) => section.differences.length) ?? [];
@@ -78,6 +76,6 @@ function Title({ place, entry }: { place: string; entry: Entry }) {
 const Value = ({ place, value }: { place: string; value: string | null }) => (
   <div>
     <span className="small place">{place}: </span>
-    {value === null ? <span className="comparison-missing">Not there</span> : <span className="mono value">{value || '(empty)'}</span>}
+    {value === null ? <span className="warning">Not there</span> : <span className="mono value">{value || '(empty)'}</span>}
   </div>
 );

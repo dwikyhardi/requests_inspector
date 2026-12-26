@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent } from 'react';
-import { Button, MenuItem, MenuNote, textScale } from './controls.tsx';
+import { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
+import { Button, MenuItem, MenuNote, onMenuKey, openMenu, textScale } from './controls.tsx';
 import { formatTime, formatTook } from './format.ts';
 import { isPlain, isTaken } from './keyboard.ts';
 import { Lanes, type Pill } from './lanes.ts';
@@ -136,13 +136,10 @@ export function Timeline() {
   };
   const endDrag = () => void (drag.current = null);
 
-  const choose = (pill: Pill, element: HTMLElement) => {
+  const onChoose = useCallback((pill: Pill, element: HTMLElement) => {
     if (pill.entries.length === 1) model.select(pill.entries[0]!);
     else setChoices({ entries: pill.entries.toReversed(), pill: element });
-  };
-  const latestChoose = useRef(choose);
-  latestChoose.current = choose;
-  const [onChoose] = useState(() => (pill: Pill, element: HTMLElement) => latestChoose.current(pill, element));
+  }, []);
 
   // Only the shift changes while "Now" moves, and the pills keep their place.
   if (Math.abs(right - origin.current) > originRange) origin.current = right;
@@ -244,33 +241,14 @@ const choiceLimit = 100;
 /** The menu of a pill with several requests, newest first. */
 function Choices({ entries, pill, onClose }: { entries: Entry[]; pill: HTMLElement; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = menu.current!, at = pill.getBoundingClientRect();
-    element.showPopover();
-    const below = innerHeight - at.bottom - 14, above = at.top - 14;
-    const isBelow = below >= above || element.scrollHeight <= below;
-    element.style.maxHeight = `${isBelow ? below : above}px`;
-    element.style.left = `${Math.max(8, Math.min(at.left, innerWidth - element.offsetWidth - 8))}px`;
-    element.style.top = isBelow ? `${at.bottom + 6}px` : `${at.top - 6 - element.offsetHeight}px`;
-    element.focus();
-  }, []);
+  useLayoutEffect(() => openMenu(menu.current!, pill), []);
   const close = () => {
     onClose();
     if (pill.isConnected) pill.focus({ preventScroll: true });
   };
-  const onKeyDown = (event: ReactKeyboardEvent) => {
-    const items = [...menu.current!.querySelectorAll<HTMLElement>('.menu-item')];
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[event.key];
-    if (to !== undefined) items.at(to % items.length)?.focus();
-    else if (event.key === 'Escape' || event.key === 'Tab') close();
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
   return (
     <div
-      ref={menu} popover="auto" role="menu" aria-label={`${entries.length} requests`} tabIndex={-1} className="menu" onKeyDown={onKeyDown}
+      ref={menu} popover="auto" role="menu" aria-label={`${entries.length} requests`} tabIndex={-1} className="menu" onKeyDown={(event) => onMenuKey(event, close)}
       onToggle={(event) => { if (event.newState === 'closed') onClose(); }}
     >
       {entries.slice(0, choiceLimit).map((entry) => (

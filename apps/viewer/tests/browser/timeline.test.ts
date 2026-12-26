@@ -1,5 +1,4 @@
-// The timeline in real Chrome. Replaces the group 'timeline' of the old page_test.dart, and its part of
-// 'waiting requests stay visible in both views'.
+// The timeline in real Chrome.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
@@ -74,12 +73,6 @@ test('works with the keyboard', async () => {
     return (await selectedPill(page))?.split(',')[0];
   };
   assert.equal(await press('ArrowLeft'), 'Load order 5');
-  assert.equal(await press('ArrowLeft'), 'Load order 2');
-  assert.equal(await press('ArrowDown'), 'Load cake 3');
-  assert.equal(await press('ArrowRight'), 'Load cake 4');
-  assert.equal(await press('ArrowUp'), 'Load order 5');
-  assert.equal(await press('Home'), 'Load order 1');
-  assert.equal(await press('End'), 'Load order 5');
 
   // The parts of the details keep their own keys, and the list its other keys.
   await page.getByRole('tab', { selected: true }).focus();

@@ -6,7 +6,7 @@ import { Details } from './details.tsx';
 import { copyAsCurl } from './exports.ts';
 import { isPlain, isTaken, isTyping } from './keyboard.ts';
 import { PausedPanel, RequestList } from './list.tsx';
-import { activeRules, noFilter, whyNotControl, type Source } from './model.ts';
+import { activeRules, choicesIn, noFilter, whyNotControl, type Source } from './model.ts';
 import { PairingPanel } from './pairing.tsx';
 import { showRules, turnOffRules } from './rules-dialog.tsx';
 import { showShortcuts } from './shortcuts.tsx';
@@ -97,7 +97,7 @@ function Main({ isTimeline, onReset }: { isTimeline: boolean; onReset: () => voi
   const selected = useModel((model) => model.selected);
   const isEmpty = useModel((model) => model.entries.length === 0);
   const hasShown = useModel((model) => model.shown.length > 0);
-  const hasFilter = useModel((model) => model.filter.text !== '' || model.filter.methods.size + model.filter.statuses.size + model.filter.operations.size > 0);
+  const hasFilter = useModel((model) => model.filter.text !== '' || choicesIn(model.filter) > 0);
   const requests = isEmpty
     ? <div className="note">Connected. New requests of the app appear here.</div>
     : !hasShown

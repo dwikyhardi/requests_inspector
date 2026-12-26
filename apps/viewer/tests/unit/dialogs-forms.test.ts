@@ -2,13 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { editorParts, editsOf, fieldsOf, foundNamesOf, integerOf, matchCountOf, ruleOf, secondsOf } from '../../src/forms.ts';
-import { Entry, PausedEntry, type EntryJson } from '../../src/model.ts';
+import { Entry, PausedEntry } from '../../src/model.ts';
 import { maxEditableLength, Rule } from '../../src/rules.ts';
+import { json } from './entry.ts';
 
-const json = (change: Partial<EntryJson> = {}): EntryJson => ({
-  id: 30, source: 'a', method: 'POST', url: 'https://one.example/graphql', query: '', name: '', operation: null, status: 200, duration: 12,
-  sentAt: 0, requestSize: 0, responseSize: 0, viewOnly: null, hasErrors: false, labels: [], cut: [], againOf: null, ...change,
-});
 /** headers, queryParameters, requestBody, graphqlRequestVars, responseHeaders, responseBody */
 const parts = ['{"Authorization":"***"}', '{"page":"1"}', '{"query":"query GetUser { user }","variables":{"id":7}}', '{"id":7}', '{"x-a":["1"]}', '"plain text"'];
 
