@@ -2,41 +2,36 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'helpers/editable_text.dart';
+
 class JsonPrettyConverter {
   static const _encoder = JsonEncoder.withIndent('  ');
 
-  dynamic convert(dynamic text) {
-    if (text is Map || text is String || text is List)
-      return _convertToPrettyJsonFromMapOrJson(text);
-    if (text is FormData)
-      return 'FormData:\n${_convertToPrettyFromFormData(text)}';
-    if (text == null) return '';
-    if (text is bool || text is num) return text;
-    return text.toString();
+  String convert(dynamic value) {
+    if (value == null) return '';
+    if (value is FormData) {
+      return 'FormData:\n${formText([...value.fields, for (final e in value.files) MapEntry(e.key, e.value.filename)])}';
+    }
+    if (value is String) return _format(value);
+    final json = plainJson(value);
+    return json is String ? json : _encoder.convert(json);
   }
 
-  String _convertToPrettyFromFormData(FormData text) {
-    final map = {
-      for (final e in text.fields) e.key: e.value,
-      for (final e in text.files) e.key: e.value.filename,
-    };
-
-    return _convertToPrettyJsonFromMapOrJson(map);
-  }
-
-  String _convertToPrettyJsonFromMapOrJson(dynamic text) {
-    if (text is! Map) return _encoder.convert(text);
-
-    text = {
-      for (final e in text.entries)
-        if (e.value == null ||
-            e.value is Map ||
-            e.value is List ||
-            e.value is String)
-          e.key: e.value
-        else
-          e.key: convert(e.value),
-    };
-    return _encoder.convert(text);
+  /// [text] with line breaks when it is JSON, otherwise as it is.
+  static String _format(String text) {
+    if (!text.trimLeft().startsWith(RegExp(r'[{\[]'))) return text;
+    try {
+      final formatted = _encoder.convert(jsonDecode(text));
+      // Dart rounds a number that is too long. Then the text stays as it was.
+      Set<String> longNumbers(String json) => {
+        for (final e in RegExp(r'\d[\d.]{15,}').allMatches(json)) e[0]!,
+      };
+      final isExact = longNumbers(formatted).containsAll(longNumbers(text));
+      return isExact ? formatted : text;
+    } on FormatException {
+      return text;
+    } on JsonUnsupportedObjectError {
+      return text; // A number such as 1e999 becomes infinite.
+    }
   }
 }

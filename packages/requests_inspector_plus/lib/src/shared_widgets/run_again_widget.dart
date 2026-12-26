@@ -27,10 +27,7 @@ class _RunAgainButtonState extends State<RunAgainButton> {
             ),
           )
         : InkWell(
-            onTap: () {
-              _setBusy();
-              widget.onTap().whenComplete(_setReady);
-            },
+            onTap: _run,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -49,7 +46,16 @@ class _RunAgainButtonState extends State<RunAgainButton> {
           );
   }
 
-  void _setBusy() => setState(() => _isLoading = true);
-
-  void _setReady() => setState(() => _isLoading = false);
+  Future<void> _run() async {
+    setState(() => _isLoading = true);
+    try {
+      await widget.onTap();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
 }

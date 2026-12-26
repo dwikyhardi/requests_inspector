@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:requests_inspector_plus/requests_inspector_plus.dart';
 
@@ -111,6 +113,27 @@ void main() {
       // phantom matches.
       expect(inspectorController.totalMatches, 2);
       expect(inspectorController.currentMatchIndex, 0);
+    });
+
+    test('the response Stopper opens for what it can edit', () async {
+      inspectorController.dispose();
+      inspectorController = InspectorController(
+        enabled: true,
+        showInspectorOn: ShowInspectorOn.None,
+        onStoppingResponse: (shown) async => shown,
+      );
+      for (final (body, isShown) in [
+        ({'a': 1}, true),
+        ([1], true),
+        ('a', true),
+        (Uint8List(1), false),
+        (null, false),
+      ]) {
+        final edited = await inspectorController.editResponse(
+          ResponseDetails(url: '', statusCode: 200, responseBody: body),
+        );
+        expect(edited != null, isShown, reason: '$body');
+      }
     });
 
     test('can be disposed when it was created with the defaults', () {

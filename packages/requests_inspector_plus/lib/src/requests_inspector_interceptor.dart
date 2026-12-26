@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../requests_inspector_plus.dart';
 import 'helpers/graphql_helper.dart';
+import 'helpers/inspector_helper.dart';
 import 'live_viewer/captured_request.dart';
 import 'live_viewer/rules.dart';
 import 'live_viewer/unmask.dart';
@@ -92,8 +93,26 @@ class RequestsInspectorInterceptor extends Interceptor {
     ResponseInterceptorHandler handler,
   ) async {
     if (slowDown(response) case final wait?) await wait;
-    final dateTime = DateTime.now();
+    final receivedTime = DateTime.now();
+    await _guard(() async {
+      await _letEdit(response);
+      _recordResponse(response, receivedTime);
+    });
+    super.onResponse(response, handler);
+  }
 
+  /// Reports an error of [work], such as one of the masker. The app gets its
+  /// answer all the same: before 5.10.0, Dio waits for ever after such an error.
+  Future<void> _guard(Future<void> Function() work) async {
+    try {
+      await work();
+    } catch (error, stack) {
+      InspectorHelper.reportError(error, stack);
+    }
+  }
+
+  /// Lets the person on the computer or on the phone change [response].
+  Future<void> _letEdit(Response response) async {
     final viewer = InspectorController().liveViewer;
     final isPausedOnComputer = _isCapturingEnabled &&
         viewer.pausesResponses &&
@@ -122,34 +141,60 @@ class RequestsInspectorInterceptor extends Interceptor {
         }
       }
     }
-
-    _record(
-      options: response.requestOptions,
-      statusCode: response.statusCode ?? 0,
-      responseHeaders: response.headers.map,
-      responseBody: response.data,
-      receivedTime: dateTime,
-    );
-    super.onResponse(response, handler);
   }
 
   @override
-  void onError(DioException err, ErrorInterceptorHandler handler) {
-    final wait = slowDown(err.response);
-    if (wait == null) return _finish(err, handler);
-    wait.whenComplete(() => _finish(err, handler));
-  }
+  void onError(DioException err, ErrorInterceptorHandler handler) async {
+    if (slowDown(err.response) case final wait?) await wait;
+    final receivedTime = DateTime.now();
 
-  void _finish(DioException err, ErrorInterceptorHandler handler) {
-    _record(
-      options: err.requestOptions,
-      statusCode: err.response?.statusCode ?? 0,
-      responseHeaders: err.response?.headers.map,
-      responseBody: err.response?.data ?? err.message,
-      receivedTime: DateTime.now(),
-    );
+    final response = err.response;
+    var isFine = false;
+    await _guard(() async {
+      // Only what Dio made an error of. An error that the app made of a good
+      // response was already shown by [onResponse].
+      if (response != null &&
+          err.type == DioExceptionType.badResponse &&
+          !_isFine(response)) {
+        final statusCode = response.statusCode;
+        await _letEdit(response);
+        isFine = _isFine(response);
+        if (isFine) return _recordResponse(response, receivedTime);
+        // A copy would lose the class of an error of the app.
+        if (response.statusCode != statusCode &&
+            err.runtimeType == DioException) {
+          err = err.copyWith(
+            message: DioException.badResponse(
+              statusCode: response.statusCode ?? 0,
+              requestOptions: err.requestOptions,
+              response: response,
+            ).message,
+          );
+        }
+      }
+
+      _record(
+        options: err.requestOptions,
+        statusCode: response?.statusCode ?? 0,
+        responseHeaders: response?.headers.map,
+        responseBody: response?.data ?? err.message,
+        receivedTime: receivedTime,
+      );
+    });
+    if (isFine) return handler.resolve(response!);
     super.onError(err, handler);
   }
+
+  static bool _isFine(Response response) =>
+      response.requestOptions.validateStatus(response.statusCode);
+
+  void _recordResponse(Response response, DateTime receivedTime) => _record(
+        options: response.requestOptions,
+        statusCode: response.statusCode ?? 0,
+        responseHeaders: response.headers.map,
+        responseBody: response.data,
+        receivedTime: receivedTime,
+      );
 
   /// Builds and records a [RequestDetails] for a finished exchange, applying
   /// the optional masker to every logged field. Skipped entirely while capture

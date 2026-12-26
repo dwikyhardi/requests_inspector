@@ -51,10 +51,7 @@ class _FiltersDialogState extends State<FiltersDialog> {
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(3),
-              ],
+              inputFormatters: statusCodeFormatters,
               keyboardType: TextInputType.number,
             ),
           ],
@@ -85,6 +82,11 @@ class _FiltersDialogState extends State<FiltersDialog> {
     );
   }
 }
+
+final statusCodeFormatters = [
+  FilteringTextInputFormatter.digitsOnly,
+  LengthLimitingTextInputFormatter(3),
+];
 
 ButtonStyle filterButtonStyle(bool isPrimary, {required bool isDarkMode}) {
   return ElevatedButton.styleFrom(

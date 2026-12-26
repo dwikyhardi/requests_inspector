@@ -93,9 +93,10 @@ class GraphqlTreeView extends StatelessWidget {
     }
 
     return TreeExpansionTile(
-      titleString: node.header.isEmpty ? '' : '${node.header} ',
+      // With the brace, because the search counts it.
+      titleString: node.openLineText,
       collapsedCount: node.children!.length,
-      isObject: true,
+      opening: '',
       closing: '}',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,

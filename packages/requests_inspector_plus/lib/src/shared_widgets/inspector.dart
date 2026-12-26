@@ -27,6 +27,9 @@ class Inspector extends StatelessWidget {
       selector: (_, controller) => controller.isDarkMode,
       builder: (context, isDarkMode, child) {
         return MaterialApp(
+          navigatorKey: InspectorController().inspectorNavigatorKey,
+          // Otherwise Android hears that there is nothing to go back to.
+          onNavigationNotification: (_) => true,
           theme: isDarkMode
               ? ThemeData.dark().copyWith(
                   colorScheme: ColorScheme.dark(primary: Colors.grey[800]!),
@@ -369,7 +372,9 @@ class Inspector extends StatelessWidget {
                     selectedRequest.requestMethod != RequestMethod.WS;
 
                 var shareType =
-                    isHttp ? await _showDialogShareType(context) : null;
+                    isHttp
+                    ? await _showDialogShareType(context)
+                    : ShareType.NormalLog;
 
                 if (shareType == null) return;
                 if (!context.mounted) return;

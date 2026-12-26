@@ -73,6 +73,9 @@ class RequestsInspector extends StatelessWidget {
                 builder: (context, currentPage, child) {
                   return PopScope(
                     canPop: currentPage == 0,
+                    onPopInvokedWithResult: (didPop, _) {
+                      if (!didPop) InspectorController().goBack();
+                    },
                     child: GestureDetector(
                       onLongPress: _allowLongPress
                           ? InspectorController().showInspector

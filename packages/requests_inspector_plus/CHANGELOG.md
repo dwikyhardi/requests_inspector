@@ -18,6 +18,29 @@
 - Edited GraphQL variables of a request that was paused from the computer are sent.
 - The **Dark Mode** switch in the menu of the inspector moves when you tap it.
 - The tree view of a GraphQL query highlights matches in the names of its blocks too. While you search, tapping such a name selects text; the arrow folds the block.
+- Copied, shared and shown text:
+  - A text is copied and shown as it is, without quotes and escapes. JSON in a text is formatted.
+  - Form data lists every field and file, also when names repeat.
+  - Objects with `toJson` and values such as dates are shown as JSON at every depth. Before, some of them broke the page or were shown as `Instance of`. A response that is only a number or a bool opens too.
+  - Copying the title of a GraphQL request without a name gives its address, not an empty text.
+  - The tree view tells the text `"[]"` from an empty list, and shows the size of small files.
+- The search of the list no longer fails on a response that is not JSON, such as a stream, and no longer finds `null` in requests without a response.
+- Search in the request details:
+  - A match no longer repeats characters: with a search for `00`, `1000` was shown as `10000`. Matches do not overlap.
+  - The page scrolls to a match only when you search or step to one, not each time the app makes a request. A block that holds the match can be folded.
+  - The brace of a GraphQL block is highlighted, as it is counted.
+  - **Run** counts the matches of the new response.
+  - The field keeps its text when you change the tab, and the keyboard opens each time.
+- Responses that Dio turns into errors, such as status 404, can be stopped too, in the app and from the computer. With an edited status that your app accepts, it gets a response, otherwise the error with the edited values.
+- The response Stopper works in web builds.
+- A masker that fails no longer changes the answer for your app. The error is reported, and the request is not listed.
+- A request that is sent before `RequestsInspector` is built no longer keeps the inspector off.
+- The system back button closes a dialog of the inspector and then the inspector, and no longer a hidden page of your app. This needs `RequestsInspector` above your `MaterialApp` or inside a page.
+- A request without an answer (status 0) is red, not green.
+- **Run** says why a request can not be sent again, and may finish after you left the page.
+- A WebSocket message can be shared.
+- One more shake no longer opens the inspector again after you closed it, and a phone without the sensor reports no error.
+- The status filter of the response Stopper takes only digits. Before, other text turned the filter off and stopped everything.
 
 ## 1.2.0
 

@@ -14,6 +14,7 @@ import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 class _Network implements HttpClientAdapter {
   final sent = <RequestOptions>[];
   final bodies = <String>[];
+  int status = 200;
 
   @override
   Future<ResponseBody> fetch(
@@ -27,7 +28,7 @@ class _Network implements HttpClientAdapter {
         utf8.decode([await for (final part in requestStream) ...part]),
       );
     }
-    return ResponseBody.fromString('{}', 200);
+    return ResponseBody.fromString('{}', status);
   }
 
   @override
@@ -48,12 +49,12 @@ void main() {
     dio = Dio(BaseOptions(baseUrl: 'https://one.example/api'))
       ..httpClientAdapter = network
       ..interceptors.add(RequestsInspectorInterceptor());
-    final controller = InspectorController(
+    InspectorController(
       enabled: true,
       showInspectorOn: ShowInspectorOn.None,
       onStoppingRequest: (shown) async => edit(shown),
-    )..requestStopperEnabled = true;
-    addTearDown(controller.dispose);
+    ).requestStopperEnabled = true;
+    addTearDown(() => InspectorController().dispose());
   });
 
   String address() => Uri.decodeFull('${network.sent.single.uri}');
@@ -152,6 +153,132 @@ void main() {
       expect(network.bodies, ['{"a":1}', 'bytes']);
       expect(network.sent.first.contentType, Headers.jsonContentType);
       expect(network.sent.last.contentType, isNull);
+    });
+  });
+
+  for (final status in [200, 404]) {
+    test('a masker that fails does not change the answer $status', () async {
+      final reported = <Object>[];
+      final report = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = report);
+      InspectorController().requestStopperEnabled = false;
+      network.status = status;
+      dio.interceptors
+        ..clear()
+        ..add(
+          RequestsInspectorInterceptor(
+            masker: SensitiveDataMasker(
+              maskValueBuilder: (_, __) => throw StateError('masker'),
+            ),
+          ),
+        );
+      final answer = await dio
+          .get('/posts', options: Options(headers: {'authorization': 'a'}))
+          .then<Response?>((e) => e, onError: (Object e) {
+        return (e as DioException).response;
+      });
+      expect(answer?.statusCode, status);
+      expect(reported, [isA<StateError>()]);
+    });
+  }
+
+  group('the Stopper of responses', () {
+    late List<int> stopped;
+    late ResponseDetails? Function(ResponseDetails shown) editResponse;
+
+    setUp(() {
+      InspectorController().dispose();
+      stopped = [];
+      InspectorController(
+        enabled: true,
+        showInspectorOn: ShowInspectorOn.None,
+        onStoppingResponse: (shown) async {
+          stopped.add(shown.statusCode);
+          return editResponse(shown);
+        },
+      ).responseStopperEnabled = true;
+      network.status = 404;
+    });
+
+    test('stops an error and gives the app an answer that is fine', () async {
+      editResponse =
+          (shown) => shown.copyWith(statusCode: 200, responseBody: {'a': 1});
+      final response = await dio.get('/posts');
+      expect(response.statusCode, 200);
+      expect(response.data, {'a': 1});
+      expect(stopped, [404]);
+      expect(logged().statusCode, 200);
+      expect(logged().responseBody, {'a': 1});
+    });
+
+    test('gives the app the error with what was edited', () async {
+      editResponse =
+          (shown) => shown.copyWith(statusCode: 500, responseBody: {'a': 1});
+      await expectLater(
+        dio.get('/posts'),
+        throwsA(
+          isA<DioException>()
+              .having((e) => e.type, 'type', DioExceptionType.badResponse)
+              .having((e) => e.message, 'message', contains('500'))
+              .having((e) => e.response!.statusCode, 'status', 500)
+              .having((e) => e.response!.data, 'body', {'a': 1}),
+        ),
+      );
+      expect(stopped, [404]);
+      expect(logged().statusCode, 500);
+    });
+
+    test('leaves the error as it was when nothing was edited', () async {
+      dio.interceptors
+        ..clear()
+        ..add(_AppInterceptor());
+      editResponse = (_) => null;
+      await expectLater(
+        dio.get('/posts'),
+        throwsA(
+          isA<DioException>()
+              .having((e) => e.response!.statusCode, 'status', 404),
+        ),
+      );
+      expect(stopped, [404]);
+      expect(logged().statusCode, 404);
+    });
+
+    test('keeps the class of an error of the app', () async {
+      dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onError: (e, handler) => handler.next(_AppError(e)),
+        ),
+      );
+      editResponse = (shown) => shown.copyWith(statusCode: 500);
+      await expectLater(
+        dio.get('/posts'),
+        throwsA(
+          isA<_AppError>()
+              .having((e) => e.response!.statusCode, 'status', 500),
+        ),
+      );
+    });
+
+    test('leaves an error that the app made of a good answer', () async {
+      network.status = 200;
+      editResponse = (shown) => shown;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onResponse: (response, handler) => handler.reject(
+            DioException.badResponse(
+              statusCode: 200,
+              requestOptions: response.requestOptions,
+              response: response,
+            ),
+            true,
+          ),
+        ),
+      );
+      await expectLater(dio.get('/posts'), throwsA(isA<DioException>()));
+      expect(stopped, [200]);
     });
   });
 
@@ -360,4 +487,20 @@ class _Login {
   final String password;
 
   Map<String, dynamic> toJson() => {'name': 'ada', 'password': password};
+}
+
+/// Compiles only while an app can still override [onError] like this.
+class _AppInterceptor extends RequestsInspectorInterceptor {
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) =>
+      super.onError(err, handler);
+}
+
+class _AppError extends DioException {
+  _AppError(DioException e)
+      : super(
+          requestOptions: e.requestOptions,
+          response: e.response,
+          type: e.type,
+        );
 }

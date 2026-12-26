@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:requests_inspector_plus/src/helpers/editable_text.dart';
 import 'package:requests_inspector_plus/src/helpers/graphql_helper.dart';
 import 'package:requests_inspector_plus/src/request_details.dart';
 
@@ -20,14 +21,15 @@ class RequestSearchFilter {
       (requestDetails) {
         final normalizedQuery = query.trim().toLowerCase();
 
-        final haystacks = <String?>[
-          requestDetails.url,
-          requestDetails.requestName,
-          GraphQLHelper.extractQuery(requestDetails.requestBody),
-          jsonEncode(requestDetails.responseBody),
-        ];
+        bool matches(String? value) =>
+            value != null && value.toLowerCase().contains(normalizedQuery);
 
-        return haystacks.any((value) =>
-            value != null && value.toLowerCase().contains(normalizedQuery));
+        final body = requestDetails.responseBody;
+        return matches(requestDetails.url) ||
+            matches(requestDetails.requestName) ||
+            matches(GraphQLHelper.extractQuery(requestDetails.requestBody)) ||
+            matches(body == null || body is String
+                ? body
+                : jsonEncode(plainJson(body)));
       };
 }

@@ -13,16 +13,10 @@ class SearchWidget extends StatefulWidget {
 }
 
 class _SearchWidgetState extends State<SearchWidget> {
-  final _textController = TextEditingController();
+  final _textController = TextEditingController(
+    text: InspectorController().searchQuery,
+  );
   final _focusNode = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _focusNode.requestFocus();
-    });
-  }
 
   @override
   void dispose() {
@@ -49,6 +43,7 @@ class _SearchWidgetState extends State<SearchWidget> {
           child: TextField(
             controller: _textController,
             focusNode: _focusNode,
+            autofocus: true,
             style: TextStyle(
               color: widget.isDarkMode ? Colors.white : Colors.black87,
             ),
