@@ -82,8 +82,7 @@ export class Rule {
   }
 }
 
-let lastId = 0;
-const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}-${++lastId}`;
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 /** These belong to the connection or the moment of the real answer. */
 const notToFake = new Set(['set-cookie', 'content-length', 'content-encoding', 'transfer-encoding', 'connection', 'date']);

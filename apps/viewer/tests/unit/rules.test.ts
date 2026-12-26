@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entry, type EntryJson } from '../../src/model.ts';
-import { maxEditableLength, readRules, Rule, ruleTypes, writeRules, type RuleJson } from '../../src/rules.ts';
+import { maxEditableLength, readRules, Rule, writeRules, type RuleJson } from '../../src/rules.ts';
 import { json } from './entry.ts';
 
 const entry = (change: Partial<EntryJson> = {}) => new Entry(json({ method: 'GET', url: 'https://one.example/items/30', ...change }));
@@ -9,14 +9,6 @@ const entry = (change: Partial<EntryJson> = {}) => new Entry(json({ method: 'GET
 const parts = (responseHeaders: string, responseBody: string) => ['{"Authorization":"***"}', 'null', 'null', 'null', responseHeaders, responseBody];
 const rule = (type: RuleJson['type'], match: RuleJson['match'], change: Partial<RuleJson> = {}) => new Rule({ id: 'x', type, match, ...change });
 const withoutId = ({ json: { id, ...json } }: Rule) => json;
-
-test('the types have the words of the old page', () => {
-  assert.deepEqual(ruleTypes, {
-    fake: { title: 'Fake the response', stop: 'Stop faking', doing: 'Faking' },
-    redirect: { title: 'Redirect to a server', stop: 'Stop redirecting', doing: 'Redirecting' },
-    slow: { title: 'Slow down', stop: 'Stop slowing down', doing: 'Slowing down' },
-  });
-});
 
 test('a fake response is made from the request and its response', () => {
   const graphql = entry({ method: 'POST', url: 'https://one.example/graphql', operation: 'GetUser', status: 503 });

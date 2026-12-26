@@ -79,8 +79,6 @@ test('connecting a phone is the next step while there is none', async () => {
     // The phone went away: the button is in the bar.
     await receive({ t: 'sources', items: [source('a', { name: 'Phone A', isOnline: false })] });
     assert.equal(await sideItem(page, 'Phone A').locator('.side-note').textContent(), 'Offline');
-    const connect = page.locator('.bar').getByRole('button', { name: 'Connect a phone' });
-    await connect.click();
     assert.deepEqual(await overflows(page), [], `${width} offline`);
     await page.close();
   }

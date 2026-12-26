@@ -412,11 +412,8 @@ export class ViewerModel {
         this.operations = this.onlyCounts = new Map();
         this.sources = this.sources.map((source) => ({ ...source, hosts: new Map(), count: 0 }));
         this.#add(message.items.map((item) => new Entry(item)));
-        // After a new connection the same request stays open. Another one can have its number when the command was restarted.
-        const same = (old: Entry | null) => {
-          const entry = old && this.entryWithId(old.id);
-          return entry && entry.url === old.url && entry.sentAt === old.sentAt ? entry : null;
-        };
+        // After a new connection the same request stays open.
+        const same = (old: Entry | null) => old && this.entryWithId(old.id);
         this.selected = same(this.selected);
         this.comparing = same(this.comparing);
         break;

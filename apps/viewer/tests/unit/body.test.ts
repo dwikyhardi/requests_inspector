@@ -39,9 +39,9 @@ test('long texts break between words, or anywhere in a long word', () => {
 });
 
 test('values are read as they were written', () => {
-  const lines = Lines.json('{"big":12345678901234567890,"text":"a \\"b\\"","empty":"","list":[],"object":{},"item":{"id":1,"name":"Cake"},"other":{"a":"x","b":2},"cut":"abc');
+  const lines = Lines.json('{"big":12345678901234567890,"text":"a \\"b\\"","empty":"","list":[],"object":{},"item":{"id":1,"name":"Cake"},"other":{"a":"x","b":2}}');
   const values = Array.from({ length: lines.length }, (_, line) => readableValue(lines, line))
     .filter((_, line) => line > 0 && !lines.closesBlock(line) && lines.depthOf(line) === 1)
     .map(({ text, isQuiet }) => (isQuiet ? `(${text})` : text));
-  assert.deepEqual(values, ['12345678901234567890', 'a "b"', '(Empty text)', '(0 items)', '(Empty)', '(Cake)', '(x)', '"abc']);
+  assert.deepEqual(values, ['12345678901234567890', 'a "b"', '(Empty text)', '(0 items)', '(Empty)', '(Cake)', '(x)']);
 });

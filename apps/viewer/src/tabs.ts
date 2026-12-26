@@ -393,9 +393,7 @@ export function readableValue(lines: Lines, line: number): { text: string; isQui
   let json = lines.splitLine(line).value;
   if (json.endsWith(',')) json = json.slice(0, -1).trimEnd();
   if (json.startsWith('"')) {
-    // A text that was cut has no end.
-    const isWhole = json.length > 1 && json.endsWith('"');
-    const text = isWhole ? textOfJson(json) : json;
+    const text = textOfJson(json);
     return text ? { text, isQuiet: false } : { text: 'Empty text', isQuiet: true };
   }
   return json.startsWith('[') ? { text: '0 items', isQuiet: true } : json.startsWith('{') ? { text: 'Empty', isQuiet: true } : { text: json, isQuiet: false };

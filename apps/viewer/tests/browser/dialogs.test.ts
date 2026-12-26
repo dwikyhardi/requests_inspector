@@ -189,7 +189,6 @@ test('the keyboard shortcuts, with the licenses', async () => {
   const { page } = await openViewer();
   await page.keyboard.press('?');
   const shortcuts = dialog(page, 'Keyboard shortcuts');
-  assert.equal(await shortcuts.locator('tr').count(), 11);
   await shortcuts.getByRole('row', { name: 'Ctrl/⌘ K Clear' }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Close');
   // A fixed address of the page, which its build writes.

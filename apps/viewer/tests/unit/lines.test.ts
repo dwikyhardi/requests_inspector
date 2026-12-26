@@ -44,7 +44,7 @@ test('knows which blocks are lists or inside one', () => {
 test('formats a GraphQL document', () => {
   const document = documentOf(JSON.stringify({ query: 'query Get($id: ID!) { user(id: $id) { name ... on Admin { role } } }' }));
   const lines = Lines.graphql(document!);
-  assert.equal(lines.format(), `query Get($id: ID!) {
+  assert.equal(shown(lines).join('\n'), `query Get($id: ID!) {
   user(id: $id) {
     name
     ... on Admin {
