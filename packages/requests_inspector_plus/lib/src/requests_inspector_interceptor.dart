@@ -10,14 +10,13 @@ import 'live_viewer/unmask.dart';
 /// Dio interceptor that feeds every request/response into the
 /// [InspectorController] backing the inspector UI.
 ///
-/// On top of the basic capture it offers two opt-in capabilities (both default
-/// to the previous behaviour when their parameters are omitted):
+/// On top of the basic capture it offers two opt-in capabilities:
 ///
 /// * **Runtime gating** — pass an [isEnabled] [ValueListenable] to toggle
 ///   capture on/off at runtime (e.g. a developer-options switch). While it is
 ///   `false` nothing is recorded and the request/response stoppers are skipped,
 ///   so the interceptor adds no overhead until it is turned on. When omitted,
-///   capture is always on (legacy behaviour).
+///   capture is always on.
 /// * **Sensitive-data masking** — pass a [SensitiveDataMasker] to redact secret
 ///   values (tokens, passwords, cookies, ...) from the headers, query
 ///   parameters, request body, GraphQL variables and response body **before**
@@ -118,7 +117,6 @@ class RequestsInspectorInterceptor extends Interceptor {
       if (newResponseData != null) {
         response.data = newResponseData.responseBody;
         response.statusCode = newResponseData.statusCode;
-        // Update headers if they were modified
         if (newResponseData.headers != null) {
           _replaceHeaders(response, newResponseData.headers);
         }
@@ -334,8 +332,7 @@ class RequestsInspectorInterceptor extends Interceptor {
       headers: options.headers,
       queryParameters: options.queryParameters,
       requestBody: options.data,
-      graphqlRequestVars: GraphQLHelper.extractVariables(options.data),
-      sentTime: DateTime.now(),
+      graphqlRequestVars: GraphQLHelper.parse(options.data)?.variables,
     );
     // For the name of its method.
     capturedExchanges[details] = CapturedExchange(_capture(options));

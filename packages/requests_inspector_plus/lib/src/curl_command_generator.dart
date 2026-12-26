@@ -16,20 +16,15 @@ class CurlCommandGenerator {
   String generate() {
     StringBuffer curlCommand = StringBuffer("curl ");
 
-    // Adding Method Type
     _addMethodType(curlCommand);
 
-    // Adding URL
     _addURL(curlCommand);
 
-    // Adding Headers
     _addHeaders(curlCommand);
 
-    // Adding Request Body
     _addRequestBody(curlCommand);
 
-    // Additional Options
-    _addAdditionalOptions(curlCommand);
+    curlCommand.write('-L -k '); // Follow redirects, insecure SSL
 
     return curlCommand.toString();
   }
@@ -47,23 +42,23 @@ class CurlCommandGenerator {
   }
 
   void _addURL(StringBuffer curlCommand) {
-    curlCommand.write(_quote('${details.url}${_queryParameters()}'));
+    curlCommand.write(
+      _quote(withQuery(details.url, encodeQuery(details.queryParameters))),
+    );
     curlCommand.write(' ');
   }
 
   void _addHeaders(StringBuffer curlCommand) {
-    if (details.headers != null) {
-      details.headers.forEach((key, value) {
-        if (key == 'content-length') return;
-        // curl writes its own for a form, with the boundary it really uses.
-        if (details.requestBody is FormData &&
-            '$key'.toLowerCase() == 'content-type') {
-          return;
-        }
-        final text = value is List ? value.join(', ') : value;
-        curlCommand.write('-H ${_quote('$key: $text')} ');
-      });
-    }
+    details.headers?.forEach((key, value) {
+      if (key == 'content-length') return;
+      // curl writes its own for a form, with the boundary it really uses.
+      if (details.requestBody is FormData &&
+          '$key'.toLowerCase() == 'content-type') {
+        return;
+      }
+      final text = value is List ? value.join(', ') : value;
+      curlCommand.write('-H ${_quote('$key: $text')} ');
+    });
   }
 
   /// Captured values come from outside, so a quote in them may not end the
@@ -89,12 +84,6 @@ class CurlCommandGenerator {
     return "\$'$escaped'";
   }
 
-  String _queryParameters() {
-    final query = encodeQuery(details.queryParameters);
-    if (query.isEmpty) return '';
-    return '${details.url.contains('?') ? '&' : '?'}$query';
-  }
-
   void _addRequestBody(StringBuffer curlCommand) {
     if (details.requestBody != null) {
       final contentType =
@@ -104,17 +93,12 @@ class CurlCommandGenerator {
         curlCommand.write('--data-raw ${_quote(_textBody(body))} ');
       } else if (contentType.contains('application/x-www-form-urlencoded') &&
           body is Map) {
-        StringBuffer bodyBuffer = StringBuffer();
-        body.forEach((key, value) {
-          bodyBuffer.write(
-            "${Uri.encodeQueryComponent(key)}=${Uri.encodeQueryComponent(value.toString())}&",
-          );
-        });
-        String bodyString = bodyBuffer.toString();
-        bodyString = bodyString.substring(
-          0,
-          bodyString.isEmpty ? 0 : bodyString.length - 1,
-        ); // Remove last &
+        final bodyString = body.entries
+            .map(
+              (e) =>
+                  '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value.toString())}',
+            )
+            .join('&');
         curlCommand.write('--data-raw ${_quote(bodyString)} ');
       } else if (body is FormData) {
         for (var mapEntry in body.fields) {
@@ -148,15 +132,4 @@ class CurlCommandGenerator {
       'query': graphql.query,
     });
   }
-
-  void _addAdditionalOptions(StringBuffer curlCommand) {
-    curlCommand
-      ..write("-L ") // Follow Redirects
-      ..write("-k "); // Insecure SSL
-  }
 }
-
-// Usage:
-// CurlCommandGenerator generator = CurlCommandGenerator(details);
-// String curlCommand = generator.generate();
-// print(curlCommand);

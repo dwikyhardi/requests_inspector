@@ -22,8 +22,7 @@ class InspectorHelper {
       sentTimeText.replaceFirst(':', '.', 5);
 
   static Color? specifyStatusCodeColor(int? statusCode) {
-    if (statusCode == null) return Colors.red[400];
-    if (statusCode > 399) return Colors.red[400];
+    if (statusCode == null || statusCode > 399) return Colors.red[400];
     if (statusCode > 299) return Colors.yellow[400];
     return Colors.green[400];
   }

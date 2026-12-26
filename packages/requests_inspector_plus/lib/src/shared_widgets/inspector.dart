@@ -44,10 +44,8 @@ class Inspector extends StatelessWidget {
 
   AppBar _buildAppBar(bool isDarkMode) {
     return AppBar(
-      // Set background color based on dark mode status
       backgroundColor: isDarkMode ? Colors.black : Colors.white,
 
-      // Set default icon color for all icons inside AppBar (instead of per icon)
       iconTheme: IconThemeData(
         color: isDarkMode ? Colors.white : Colors.black87,
       ),
@@ -55,15 +53,13 @@ class Inspector extends StatelessWidget {
       title: const Text('Inspector 🕵️'),
 
       leading: IconButton(
-        // Use method from controller (doesn't require listening)
         onPressed: () {
           _closeKeyboard();
           InspectorController().hideInspector();
         },
-        icon: const Icon(Icons.close), // Icon color handled by iconTheme
+        icon: const Icon(Icons.close),
       ),
 
-      // Build action buttons, separating logic for better readability
       actions: _buildActions(isDarkMode),
     );
   }
@@ -114,17 +110,13 @@ class Inspector extends StatelessWidget {
 
   Widget _buildPopUpMenu(bool isDarkMode) {
     return PopupMenuButton(
-      icon: Icon(
-        Icons.more_vert,
-        color: isDarkMode ? Colors.white : Colors.black87,
-      ),
+      icon: const Icon(Icons.more_vert),
       itemBuilder: (context) => [
         if (InspectorController().liveViewer.isAllowed && !kIsWeb)
           PopupMenuItem(
             onTap: InspectorController().showLiveViewer,
             child: const Text('Show on a computer'),
           ),
-        // Dark Mode Toggle
         PopupMenuItem(
           padding: EdgeInsets.zero,
           child: InkWell(
@@ -178,7 +170,6 @@ class Inspector extends StatelessWidget {
           ),
         ),
 
-        // JSON Expanded Toggle
         PopupMenuItem(
           padding: EdgeInsets.zero,
           child: InkWell(
@@ -346,14 +337,12 @@ class Inspector extends StatelessWidget {
           title: 'All',
           isDarkMode: isDarkMode,
           isSelected: selectedTab == 0,
-          isLeft: true,
           onTap: () => InspectorController().selectedTab = 0,
         ),
         _buildTabItem(
           title: 'Request Details',
           isDarkMode: isDarkMode,
           isSelected: selectedTab == 1,
-          isLeft: false,
           onTap: () => InspectorController().selectedTab = 1,
         ),
         if (showLiveViewer)
@@ -362,7 +351,6 @@ class Inspector extends StatelessWidget {
             icon: liveViewerIcon,
             isDarkMode: isDarkMode,
             isSelected: selectedTab == InspectorController.liveViewerTab,
-            isLeft: false,
             onTap: () => InspectorController().selectedTab =
                 InspectorController.liveViewerTab,
           ),
@@ -375,7 +363,6 @@ class Inspector extends StatelessWidget {
     required String title,
     required bool isSelected,
     required bool isDarkMode,
-    required bool isLeft,
     required VoidCallback onTap,
     Widget? icon,
   }) {
@@ -385,11 +372,9 @@ class Inspector extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 12.0),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: isDarkMode
-                ? (isSelected ? Colors.white : Colors.black87)
-                : (isSelected ? Colors.black87 : Colors.white),
-          ),
+          color: isDarkMode
+              ? (isSelected ? Colors.white : Colors.black87)
+              : (isSelected ? Colors.black87 : Colors.white),
           child: Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -418,20 +403,12 @@ class Inspector extends StatelessWidget {
     required bool isDarkMode,
   }) {
     return switch (selectedTab) {
-      0 => _buildAllRequests(isDarkMode: isDarkMode),
+      0 => [_buildSearchField(isDarkMode), _buildRequestsList(isDarkMode)],
       InspectorController.liveViewerTab => [
           Expanded(child: LiveViewerPanel(isDarkMode: isDarkMode)),
         ],
       _ => [const RequestDetailsPage()],
     };
-  }
-
-  Iterable<Widget> _buildAllRequests({required bool isDarkMode}) {
-    return [
-      // Search field at top
-      _buildSearchField(isDarkMode),
-      _buildRequestsList(isDarkMode),
-    ];
   }
 
   Future<void> _showAreYouSureDialog(
@@ -476,7 +453,8 @@ class Inspector extends StatelessWidget {
                 final box = context.findRenderObject() as RenderBox?;
 
                 final selectedRequest = InspectorController().selectedRequest!;
-                final isHttp = _isHttp(selectedRequest);
+                final isHttp =
+                    selectedRequest.requestMethod != RequestMethod.WS;
 
                 var shareType =
                     isHttp ? await _showDialogShareType(context) : null;
@@ -499,10 +477,6 @@ class Inspector extends StatelessWidget {
             )
           : const SizedBox(),
     );
-  }
-
-  bool _isHttp(RequestDetails selectedRequest) {
-    return selectedRequest.requestMethod != RequestMethod.WS;
   }
 
   Future<ShareType?> _showDialogShareType(BuildContext context) {
@@ -566,27 +540,25 @@ class Inspector extends StatelessWidget {
                       : 'No requests added yet',
                 ),
               )
-            : Selector<InspectorController, RequestDetails?>(
-                selector: (_, controller) => controller.selectedRequest,
-                builder: (context, selectedRequest, _) => ListView.separated(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 6.0,
-                    horizontal: 6.0,
-                  ),
-                  separatorBuilder: (_, __) => const SizedBox(height: 6.0),
-                  itemCount: requests.length,
-                  itemBuilder: (context, index) {
-                    final request = requests[index];
-                    return RequestItemWidget(
-                      request: request,
-                      isSelected: selectedRequest == request,
-                      isDarkMode: isDarkMode,
-                      onTap: (itemContext, tappedRequest) {
-                        InspectorController().selectedRequest = tappedRequest;
-                      },
-                    );
-                  },
+            : ListView.separated(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 6.0,
+                  horizontal: 6.0,
                 ),
+                separatorBuilder: (_, __) => const SizedBox(height: 6.0),
+                itemCount: requests.length,
+                itemBuilder: (context, index) {
+                  final request = requests[index];
+                  return RequestItemWidget(
+                    request: request,
+                    isSelected:
+                        InspectorController().selectedRequest == request,
+                    isDarkMode: isDarkMode,
+                    onTap: (itemContext, tappedRequest) {
+                      InspectorController().selectedRequest = tappedRequest;
+                    },
+                  );
+                },
               ),
       ),
     );
@@ -641,10 +613,8 @@ class __SearchFieldState extends State<_SearchField> {
   @override
   void didUpdateWidget(covariant _SearchField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Keep the field in sync with the search query held by the controller so
-    // that the text never desyncs from the actually applied filter (e.g. when
-    // this widget's State is recreated after switching tabs while a query is
-    // still active, or when the search is cleared programmatically).
+    // Keep the text in sync when the query changes elsewhere, such as when
+    // the search is cleared.
     if (widget.searchQuery != _controller.text) {
       _controller.value = TextEditingValue(
         text: widget.searchQuery,

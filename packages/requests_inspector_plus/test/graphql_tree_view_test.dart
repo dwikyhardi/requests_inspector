@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:requests_inspector_plus/src/graphql_tree_view_widget.dart';
+import 'package:requests_inspector_plus/src/helpers/graphql_document.dart';
 
 void main() {
-  group('GraphqlTreeView.flatten', () {
+  group('flattenGraphql', () {
     test('keeps the operation header and nested field blocks', () {
       const query = '''
 query CurrentSession {
@@ -19,7 +19,7 @@ query CurrentSession {
   }
 }''';
 
-      final lines = GraphqlTreeView.flatten(query).split('\n');
+      final lines = flattenGraphql(query).split('\n');
 
       expect(lines, contains('query CurrentSession {'));
       expect(lines, contains('currentSession {'));
@@ -31,7 +31,6 @@ query CurrentSession {
       expect(lines, contains('deviceName'));
       // Fragment spreads are leaves, not blocks.
       expect(lines, contains('...UserField'));
-      // Every opened block is closed.
       final opens = lines.where((l) => l.endsWith('{')).length;
       final closes = lines.where((l) => l == '}').length;
       expect(opens, closes);
@@ -47,7 +46,7 @@ fragment UserField on UserType {
   }
 }''';
 
-      final lines = GraphqlTreeView.flatten(query).split('\n');
+      final lines = flattenGraphql(query).split('\n');
 
       expect(lines, contains('fragment UserField on UserType {'));
       expect(lines, contains('organization {'));
@@ -62,7 +61,7 @@ mutation UploadTransactionAttachment(\$file: Upload!, \$transactionId: UUID!) {
   }
 }''';
 
-      final lines = GraphqlTreeView.flatten(query).split('\n');
+      final lines = flattenGraphql(query).split('\n');
 
       expect(
         lines,
@@ -89,14 +88,14 @@ query Node {
   }
 }''';
 
-      final lines = GraphqlTreeView.flatten(query).split('\n');
+      final lines = flattenGraphql(query).split('\n');
 
       expect(lines, contains('... on User {'));
       expect(lines, contains('id'));
     });
 
     test('returns empty string for an empty document', () {
-      expect(GraphqlTreeView.flatten(''), '');
+      expect(flattenGraphql(''), '');
     });
   });
 }

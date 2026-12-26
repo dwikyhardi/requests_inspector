@@ -38,7 +38,6 @@ class HarGenerator {
         ],
       );
 
-  // We keep only start time in top-level page; end time is implied by timings
   int _durationMs(RequestDetails request) => (request.receivedTime == null)
       ? 0
       : request.receivedTime!
@@ -147,7 +146,6 @@ class HarGenerator {
     final body = request.requestBody;
     if (body == null) return null;
 
-    // Determine mimeType and text
     if (body is FormData) {
       final params = <Map<String, String>>[];
       for (final field in body.fields) {
@@ -191,15 +189,9 @@ class HarGenerator {
     if (responseBody == null) {
       return {'size': 0, 'mimeType': 'x-unknown', 'text': ''};
     }
-    if (responseBody is Map || responseBody is List) {
-      final text = jsonEncode(responseBody);
-      return {
-        'size': utf8.encode(text).length,
-        'mimeType': 'application/json',
-        'text': text,
-      };
-    }
-    final text = responseBody.toString();
+    final text = responseBody is Map || responseBody is List
+        ? jsonEncode(responseBody)
+        : responseBody.toString();
     return {
       'size': utf8.encode(text).length,
       'mimeType': _textMimeType(text),
@@ -212,30 +204,21 @@ class HarGenerator {
     if (postData['text'] is String) {
       return utf8.encode(postData['text'] as String).length;
     }
-    if (postData['params'] is List) {
-      // Rough estimate of params payload size
-      final List<dynamic> params = List<dynamic>.from(postData['params']);
-      return params.fold<int>(0, (int prev, dynamic e) {
-        if (e is Map) {
-          final name = e['name']?.toString() ?? '';
-          final value = e['value']?.toString() ?? '';
-          return prev + name.length + value.length + 2; // '=' or '&'
-        }
-        return prev;
-      });
-    }
-    return -1;
+    // Rough estimate of params payload size; 2 is for '=' and '&'
+    final params = postData['params'] as List<Map<String, String>>;
+    return params.fold(
+      0,
+      (sum, e) => sum + e['name']!.length + e['value']!.length + 2,
+    );
   }
 
-  String _composeUrl(String baseUrl, List<Map<String, dynamic>> q) {
-    if (q.isEmpty) return baseUrl;
-    final qp = q
-        .map(
-          (e) =>
-              '${Uri.encodeQueryComponent(e['name'].toString())}=${Uri.encodeQueryComponent(e['value'].toString())}',
-        )
-        .join('&');
-    if (baseUrl.contains('?')) return '$baseUrl&$qp';
-    return '$baseUrl?$qp';
-  }
+  String _composeUrl(String baseUrl, List<Map<String, dynamic>> q) => withQuery(
+        baseUrl,
+        q
+            .map(
+              (e) =>
+                  '${Uri.encodeQueryComponent(e['name'].toString())}=${Uri.encodeQueryComponent(e['value'].toString())}',
+            )
+            .join('&'),
+      );
 }

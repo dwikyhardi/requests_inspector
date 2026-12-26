@@ -30,19 +30,6 @@ class _FiltersDialogState extends State<FiltersDialog> {
     super.dispose();
   }
 
-  ButtonStyle _getButtonStyle(bool isPrimary) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: isPrimary
-          ? (widget.isDarkMode ? Colors.grey[600] : Colors.grey[300])
-          : (widget.isDarkMode ? Colors.grey[700] : Colors.grey[400]),
-      foregroundColor: widget.isDarkMode ? Colors.white : Colors.black87,
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -51,30 +38,9 @@ class _FiltersDialogState extends State<FiltersDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DropdownButtonFormField<RequestMethod?>(
-              decoration: const InputDecoration(
-                labelText: 'Request Method',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              initialValue: _selectedMethod,
-              items: [
-                const DropdownMenuItem<RequestMethod?>(
-                  value: null,
-                  child: Text('Any'),
-                ),
-                ...RequestMethod.values.map(
-                  (m) => DropdownMenuItem<RequestMethod?>(
-                    value: m,
-                    child: Text(m.name),
-                  ),
-                ),
-              ],
-              onChanged: (value) {
-                setState(() {
-                  _selectedMethod = value;
-                });
-              },
+            RequestMethodDropdown(
+              value: _selectedMethod,
+              onChanged: (value) => setState(() => _selectedMethod = value),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -96,7 +62,7 @@ class _FiltersDialogState extends State<FiltersDialog> {
       ),
       actions: [
         ElevatedButton.icon(
-          style: _getButtonStyle(false),
+          style: filterButtonStyle(false, isDarkMode: widget.isDarkMode),
           icon: const Icon(Icons.clear_all),
           label: const Text('Clear'),
           onPressed: () {
@@ -104,27 +70,71 @@ class _FiltersDialogState extends State<FiltersDialog> {
               _selectedMethod = null;
               _statusCodeController.clear();
             });
-            final c = InspectorController();
-            c.clearFilters();
+            InspectorController().clearFilters();
             Navigator.of(context).pop();
           },
         ),
         ElevatedButton.icon(
-          style: _getButtonStyle(true),
+          style: filterButtonStyle(true, isDarkMode: widget.isDarkMode),
           icon: const Icon(Icons.check),
           label: const Text('Apply'),
           onPressed: () {
             final c = InspectorController();
             c.setRequestMethodFilter(_selectedMethod);
-            int? status;
-            if (_statusCodeController.text.trim().isNotEmpty) {
-              status = int.tryParse(_statusCodeController.text.trim());
-            }
-            c.setStatusCodeFilter(status);
+            c.setStatusCodeFilter(int.tryParse(_statusCodeController.text));
             Navigator.of(context).pop();
           },
         ),
       ],
+    );
+  }
+}
+
+ButtonStyle filterButtonStyle(bool isPrimary, {required bool isDarkMode}) {
+  return ElevatedButton.styleFrom(
+    backgroundColor: isPrimary
+        ? (isDarkMode ? Colors.grey[600] : Colors.grey[300])
+        : (isDarkMode ? Colors.grey[700] : Colors.grey[400]),
+    foregroundColor: isDarkMode ? Colors.white : Colors.black87,
+    elevation: 2,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+    ),
+  );
+}
+
+class RequestMethodDropdown extends StatelessWidget {
+  const RequestMethodDropdown({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final RequestMethod? value;
+  final ValueChanged<RequestMethod?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DropdownButtonFormField<RequestMethod?>(
+      decoration: const InputDecoration(
+        labelText: 'Request Method',
+        border: OutlineInputBorder(),
+        isDense: true,
+      ),
+      initialValue: value,
+      items: [
+        const DropdownMenuItem<RequestMethod?>(
+          value: null,
+          child: Text('Any'),
+        ),
+        ...RequestMethod.values.map(
+          (m) => DropdownMenuItem<RequestMethod?>(
+            value: m,
+            child: Text(m.name),
+          ),
+        ),
+      ],
+      onChanged: onChanged,
     );
   }
 }

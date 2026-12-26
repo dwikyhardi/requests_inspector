@@ -1,5 +1,3 @@
-library requests_inspector_plus;
-
 export './src/inspector_controller.dart';
 export './src/request_details.dart';
 export './src/response_details.dart';

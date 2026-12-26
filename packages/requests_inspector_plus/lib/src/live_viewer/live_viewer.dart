@@ -213,10 +213,7 @@ class LiveViewer extends ChangeNotifier {
     if (_allowsControl == value || _pairing == null) return;
     _allowsControl = value;
     _rememberControl();
-    if (!value) {
-      _stopControl('control was turned off on the phone');
-      _endRules(null);
-    }
+    if (!value) _endControl('control was turned off on the phone', null);
     _sendState();
     notifyListeners();
   }
@@ -328,13 +325,13 @@ class LiveViewer extends ChangeNotifier {
   /// Like [disconnect], and both sides forget each other.
   Future<void> forget() {
     _saved = null;
-    _pairingFile?.delete().then<void>((_) {}, onError: (_) {});
+    _pairingFile?.delete().ignore();
     return _leave('forget');
   }
 
   Future<void> _leave(String message) async {
     final socket = _socket;
-    if (socket != null) _send({'t': message});
+    _send({'t': message});
     _stop(null);
     if (_saved case final saved? when saved.connects) {
       _save(saved.copyWith(connects: false));
@@ -388,8 +385,6 @@ class LiveViewer extends ChangeNotifier {
       port: address.trim().endsWith(':${uri.port}') ? uri.port : defaultPort,
     );
   }
-
-  // Connection -------------------------------------------------------------
 
   /// A client that trusts only what [accepts] accepts.
   ///
@@ -518,7 +513,6 @@ class LiveViewer extends ChangeNotifier {
       );
       _setStatus(LiveViewerStatus.connected);
       _sendState();
-      unawaited(_pump());
     } catch (error) {
       if (attempt != _attempt) return;
       if (isOtherComputer) {
@@ -614,7 +608,8 @@ class LiveViewer extends ChangeNotifier {
   void _endControl(String pausedReason, String? rulesReason) {
     _allowsControl = false;
     _rememberControl();
-    _stopControl(pausedReason);
+    _pauseSettings = const _PauseSettings();
+    _releasePaused(pausedReason);
     _endRules(rulesReason);
   }
 
@@ -657,8 +652,6 @@ class LiveViewer extends ChangeNotifier {
     // This version knows `RuleMatch.unnamedGraphQL`.
     'unnamedGraphQL': true,
   });
-
-  // Requests ---------------------------------------------------------------
 
   /// Queues a finished request for the computer.
   void capture(RequestDetails details) {
@@ -802,8 +795,6 @@ class LiveViewer extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  // Messages from the computer ---------------------------------------------
-
   void _onMessage(dynamic data) {
     if (data is! String) return;
     try {
@@ -819,7 +810,6 @@ class LiveViewer extends ChangeNotifier {
               'The viewer on the computer was restarted.',
             );
             _sendState();
-            notifyListeners();
           }
           _viewerRun = message['run'];
           _asksForBodies = message['bodies'] == true;
@@ -906,8 +896,6 @@ class LiveViewer extends ChangeNotifier {
     _ => 'The request could not be sent (${error.runtimeType}).',
   };
 
-  // Rules ------------------------------------------------------------------
-
   /// Replaces all rules, or none when one of them can not be carried out.
   void _onRules(Map<String, dynamic> message) {
     if (!_allowsControl) return _answer(message, error: _controlIsOff);
@@ -968,8 +956,6 @@ class LiveViewer extends ChangeNotifier {
     if (!_isDisposed) notifyListeners();
   }
 
-  // Stopper ----------------------------------------------------------------
-
   bool get pausesRequests => _canPause && _pauseSettings.requests;
 
   bool get pausesResponses => _canPause && _pauseSettings.responses;
@@ -1012,11 +998,11 @@ class LiveViewer extends ChangeNotifier {
     required T Function(Map<String, dynamic> edits) apply,
   }) async {
     final id = ++_lastPauseId;
-    final paused = _Paused<T>(apply);
-    _paused[id] = paused;
-    paused
-      ..onTimeout = (() => _release(id, 'nobody answered in time'))
-      ..restart(answerTimeout);
+    final paused = _Paused<T>(
+      apply,
+      () => _release(id, 'nobody answered in time'),
+    );
+    _paused[id] = paused..restart(answerTimeout);
     notifyListeners();
     unawaited(() async {
       try {
@@ -1070,11 +1056,6 @@ class LiveViewer extends ChangeNotifier {
     for (final id in _paused.keys.toList()) {
       _release(id, reason);
     }
-  }
-
-  void _stopControl(String reason) {
-    _pauseSettings = const _PauseSettings();
-    _releasePaused(reason);
   }
 
   static String _randomId() {
@@ -1220,16 +1201,16 @@ class _PauseSettings {
 }
 
 class _Paused<T> {
-  _Paused(this._apply);
+  _Paused(this._apply, this._onTimeout);
 
   final T Function(Map<String, dynamic> edits) _apply;
   final completer = Completer<T?>();
-  late final void Function() onTimeout;
+  final void Function() _onTimeout;
   Timer? _timer;
 
   void restart(Duration timeout) {
     _timer?.cancel();
-    _timer = Timer(timeout, onTimeout);
+    _timer = Timer(timeout, _onTimeout);
   }
 
   /// Throws when the edits can not be used; the request then stays paused.

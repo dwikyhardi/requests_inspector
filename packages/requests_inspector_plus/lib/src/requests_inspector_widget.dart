@@ -59,12 +59,10 @@ class RequestsInspector extends StatelessWidget {
               defaultIsDarkMode: _defaultIsDarkMode,
               liveViewer: _liveViewer,
               onStoppingRequest: (requestDetails) => _showRequestEditorDialog(
-                context,
                 requestDetails: requestDetails,
               ),
               onStoppingResponse: (responseDetails) =>
                   _showResponseEditorDialog(
-                context,
                 responseDetails: responseDetails,
               ),
             )..listenForLinks(),
@@ -112,8 +110,7 @@ class RequestsInspector extends StatelessWidget {
     return Directionality(textDirection: TextDirection.ltr, child: widget);
   }
 
-  bool _isSupportShaking() =>
-      kIsWeb ? false : Platform.isAndroid || Platform.isIOS;
+  bool _isSupportShaking() => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   /// Resolves the effective trigger, falling back to long press only when
   /// shaking is requested but not supported. `None` is always preserved so the
@@ -128,8 +125,7 @@ class RequestsInspector extends StatelessWidget {
         ShowInspectorOn.Both,
       ].contains(_effectiveShowInspectorOn);
 
-  Future<RequestDetails?> _showRequestEditorDialog(
-    BuildContext context, {
+  Future<RequestDetails?> _showRequestEditorDialog({
     required RequestDetails requestDetails,
   }) {
     if (_navigatorKey?.currentContext == null) return Future.value(null);
@@ -143,8 +139,7 @@ class RequestsInspector extends StatelessWidget {
     );
   }
 
-  Future<ResponseDetails?> _showResponseEditorDialog(
-    BuildContext context, {
+  Future<ResponseDetails?> _showResponseEditorDialog({
     required ResponseDetails responseDetails,
   }) {
     if (_navigatorKey?.currentContext == null) return Future.value(null);

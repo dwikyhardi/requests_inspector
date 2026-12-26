@@ -29,8 +29,6 @@ class GraphQLHelper {
   /// Returns the GraphQL info contained in [requestBody], or `null` when the
   /// body does not represent a GraphQL operation.
   static GraphQLRequestInfo? parse(dynamic requestBody) {
-    if (requestBody == null) return null;
-
     if (requestBody is FormData) {
       return _parseFromFormData(requestBody);
     }
@@ -49,14 +47,6 @@ class GraphQLHelper {
   /// Convenience accessor for the GraphQL query/mutation document.
   static String? extractQuery(dynamic requestBody) => parse(requestBody)?.query;
 
-  /// Convenience accessor for the GraphQL operation name.
-  static String? extractOperationName(dynamic requestBody) =>
-      parse(requestBody)?.operationName;
-
-  /// Convenience accessor for the GraphQL operation variables.
-  static dynamic extractVariables(dynamic requestBody) =>
-      parse(requestBody)?.variables;
-
   static GraphQLRequestInfo? _parseFromFormData(FormData formData) {
     for (final field in formData.fields) {
       if (field.key == 'operations') {
@@ -68,7 +58,7 @@ class GraphQLHelper {
 
   static GraphQLRequestInfo? _parseFromString(String value) {
     final trimmed = value.trimLeft();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    if (trimmed.startsWith('{')) {
       final fromJson = _parseFromJsonString(value);
       if (fromJson != null) return fromJson;
     }

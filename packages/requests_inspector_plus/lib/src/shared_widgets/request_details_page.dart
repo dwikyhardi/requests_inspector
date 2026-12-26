@@ -16,37 +16,6 @@ import '../live_viewer/captured_request.dart';
 import 'highlighted_text.dart';
 import 'search_widget.dart';
 
-class _SearchState {
-  final bool isTreeView;
-  final bool isDarkMode;
-  final String searchQuery;
-  final bool expandChildren;
-
-  _SearchState({
-    required this.isTreeView,
-    required this.isDarkMode,
-    required this.searchQuery,
-    required this.expandChildren,
-  });
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is _SearchState &&
-          runtimeType == other.runtimeType &&
-          isTreeView == other.isTreeView &&
-          isDarkMode == other.isDarkMode &&
-          searchQuery == other.searchQuery &&
-          expandChildren == other.expandChildren;
-
-  @override
-  int get hashCode =>
-      isTreeView.hashCode ^
-      isDarkMode.hashCode ^
-      searchQuery.hashCode ^
-      expandChildren.hashCode;
-}
-
 class RequestDetailsPage extends StatelessWidget {
   const RequestDetailsPage({super.key});
 
@@ -80,8 +49,8 @@ class RequestDetailsPage extends StatelessWidget {
   }
 
   Widget _buildRequestDetails(BuildContext context, RequestDetails request) {
-    return Selector<InspectorController, _SearchState>(
-      selector: (_, controller) => _SearchState(
+    return Selector(
+      selector: (_, InspectorController controller) => (
         isTreeView: controller.isTreeView,
         isDarkMode: controller.isDarkMode,
         searchQuery: controller.searchQuery,
@@ -101,171 +70,124 @@ class RequestDetailsPage extends StatelessWidget {
           isTreeView: state.isTreeView,
         );
 
-        final timeAndUrlOffset = scanner.timeAndUrlOffset;
-        final headersOffset = scanner.headersOffset;
-        final queryParamsOffset = scanner.queryParamsOffset;
-        final graphqlQueryOffset = scanner.graphqlQueryOffset;
-        final requestBodyOffset = scanner.requestBodyOffset;
-        final graphqlVarsOffset = scanner.graphqlVarsOffset;
-        final responseBodyOffset = scanner.responseBodyOffset;
-
         final graphqlInfo = GraphQLHelper.parse(request.requestBody);
         final graphqlQuery = graphqlInfo?.query ?? '';
 
-        return Selector<InspectorController, int>(
-          selector: (_, controller) => controller.currentMatchIndex,
-          // [currentMatchIndex] is still observed so the list rebuilds while
-          // navigating; the active match's scroll/orange highlight is handled
-          // by the inner widgets themselves.
-          builder: (context, currentMatchIndex, _) {
-            // A section is expanded whenever it contains any match for the
-            // current query, so the highlighted text inside it (including the
-            // Response Body) is actually rendered. A collapsed [ExpansionTile]
-            // builds none of its children, so before this nothing inside a
-            // collapsed section could ever be highlighted.
-            final timeAndUrlHasMatches = scanner.timeAndUrlCount > 0;
-            final headersHasMatches = scanner.headersCount > 0;
-            final queryParamsHasMatches = scanner.queryParamsCount > 0;
-            final graphqlQueryHasMatches = scanner.graphqlQueryCount > 0;
-            final requestBodyHasMatches = scanner.requestBodyCount > 0;
-            final graphqlVarsHasMatches = scanner.graphqlVarsCount > 0;
-            final responseBodyHasMatches = scanner.responseBodyCount > 0;
+        // A section is expanded whenever it contains any match for the
+        // current query, so the highlighted text inside it (including the
+        // Response Body) is actually rendered. A collapsed [ExpansionTile]
+        // builds none of its children.
+        final timeAndUrlHasMatches = scanner.timeAndUrlCount > 0;
+        final headersHasMatches = scanner.headersCount > 0;
+        final queryParamsHasMatches = scanner.queryParamsCount > 0;
+        final graphqlQueryHasMatches = scanner.graphqlQueryCount > 0;
+        final requestBodyHasMatches = scanner.requestBodyCount > 0;
+        final graphqlVarsHasMatches = scanner.graphqlVarsCount > 0;
+        final responseBodyHasMatches = scanner.responseBodyCount > 0;
 
-            return ListView(
-              padding:
-                  const EdgeInsets.only(left: 12.0, right: 12.0, bottom: 96.0),
-              children: [
-                _buildExpandableSection(
-                  context: context,
-                  txtCopy: JsonPrettyConverter().convert(graphqlInfo == null
-                      ? request.url
-                      : graphqlInfo.operationName),
-                  titleWidget: _buildRequestNameAndStatus(
-                    method: request.methodName,
-                    requestName: request.requestName,
-                    statusCode: request.statusCode,
-                    labels: capturedExchanges[request]?.labels ?? const [],
-                  ),
-                  forceExpanded: timeAndUrlHasMatches,
-                  children: [
-                    _buildRequestSentTimeAndDuration(
-                      request.sentTime,
-                      request.receivedTime,
-                      request.url,
-                      searchQuery: query,
-                      isDarkMode: state.isDarkMode,
-                      matchIndexOffset: timeAndUrlOffset,
-                    ),
-                  ],
-                ),
-                if (_hasData(request.headers))
-                  _buildExpandableSection(
-                    context: context,
-                    txtCopy: JsonPrettyConverter().convert(request.headers),
-                    title: 'Headers',
-                    forceExpanded: headersHasMatches,
-                    children: _buildDataBlock(
-                      request.headers,
-                      isTreeView: state.isTreeView,
-                      isDarkMode: state.isDarkMode,
-                      searchQuery: query,
-                      matchIndexOffset: headersOffset,
-                      expandChildren: state.expandChildren || headersHasMatches,
-                    ),
-                  ),
-                if (_hasData(request.queryParameters))
-                  _buildExpandableSection(
-                    context: context,
-                    txtCopy:
-                        JsonPrettyConverter().convert(request.queryParameters),
-                    title: 'Query Parameters',
-                    forceExpanded: queryParamsHasMatches,
-                    children: _buildDataBlock(
-                      request.queryParameters,
-                      isTreeView: state.isTreeView,
-                      isDarkMode: state.isDarkMode,
-                      searchQuery: query,
-                      matchIndexOffset: queryParamsOffset,
-                      expandChildren:
-                          state.expandChildren || queryParamsHasMatches,
-                    ),
-                  ),
-                if (graphqlInfo != null)
-                  _buildExpandableSection(
-                    context: context,
-                    txtCopy: graphqlQuery,
-                    title: 'GraphQL Query',
-                    forceExpanded: graphqlQueryHasMatches,
-                    children: _buildGraphqlQueryBlock(
-                      graphqlQuery,
-                      isTreeView: state.isTreeView,
-                      isDarkMode: state.isDarkMode,
-                      searchQuery: query,
-                      matchIndexOffset: graphqlQueryOffset,
-                      expandChildren:
-                          state.expandChildren || graphqlQueryHasMatches,
-                    ),
-                  ),
-                if (graphqlInfo == null && _hasData(request.requestBody))
-                  _buildExpandableSection(
-                    context: context,
-                    txtCopy: JsonPrettyConverter().convert(request.requestBody),
-                    title:
-                        'Request Body${request.requestBody is FormData ? " (Form Data)" : ""}',
-                    forceExpanded: requestBodyHasMatches,
-                    children: _buildDataBlock(
-                      request.requestBody,
-                      isTreeView: state.isTreeView,
-                      isDarkMode: state.isDarkMode,
-                      searchQuery: query,
-                      matchIndexOffset: requestBodyOffset,
-                      expandChildren:
-                          state.expandChildren || requestBodyHasMatches,
-                    ),
-                  ),
-                if (_hasData(request.graphqlRequestVars))
-                  _buildExpandableSection(
-                    context: context,
-                    txtCopy: JsonPrettyConverter()
-                        .convert(request.graphqlRequestVars),
-                    title: 'GraphQL Request Vars',
-                    forceExpanded: graphqlVarsHasMatches,
-                    children: _buildDataBlock(
-                      request.graphqlRequestVars,
-                      isTreeView: state.isTreeView,
-                      isDarkMode: state.isDarkMode,
-                      searchQuery: query,
-                      matchIndexOffset: graphqlVarsOffset,
-                      expandChildren:
-                          state.expandChildren || graphqlVarsHasMatches,
-                    ),
-                  ),
-                if (_hasData(request.responseBody))
-                  _buildExpandableSection(
-                    context: context,
-                    txtCopy:
-                        JsonPrettyConverter().convert(request.responseBody),
-                    title: 'Response Body',
-                    forceExpanded: responseBodyHasMatches,
-                    children: _buildDataBlock(
-                      request.responseBody,
-                      isTreeView: state.isTreeView,
-                      isDarkMode: state.isDarkMode,
-                      searchQuery: query,
-                      matchIndexOffset: responseBodyOffset,
-                      expandChildren:
-                          state.expandChildren || responseBodyHasMatches,
-                    ),
-                  ),
-              ],
+        Widget section(
+          String title,
+          dynamic data, {
+          required int offset,
+          required bool hasMatches,
+        }) =>
+            _buildExpandableSection(
+              context: context,
+              txtCopy: JsonPrettyConverter().convert(data),
+              title: title,
+              forceExpanded: hasMatches,
+              children: _buildDataBlock(
+                data,
+                isTreeView: state.isTreeView,
+                isDarkMode: state.isDarkMode,
+                searchQuery: query,
+                matchIndexOffset: offset,
+                expandChildren: state.expandChildren || hasMatches,
+              ),
             );
-          },
+
+        return ListView(
+          padding: const EdgeInsets.only(left: 12.0, right: 12.0, bottom: 96.0),
+          children: [
+            _buildExpandableSection(
+              context: context,
+              txtCopy: JsonPrettyConverter().convert(graphqlInfo == null
+                  ? request.url
+                  : graphqlInfo.operationName),
+              titleWidget: _buildRequestNameAndStatus(
+                method: request.methodName,
+                requestName: request.requestName,
+                statusCode: request.statusCode,
+                labels: capturedExchanges[request]?.labels ?? const [],
+              ),
+              forceExpanded: timeAndUrlHasMatches,
+              children: [
+                _buildRequestSentTimeAndDuration(
+                  request.sentTime,
+                  request.receivedTime,
+                  request.url,
+                  searchQuery: query,
+                  isDarkMode: state.isDarkMode,
+                ),
+              ],
+            ),
+            if (RequestSearchScanner.hasData(request.headers))
+              section(
+                'Headers',
+                request.headers,
+                offset: scanner.headersOffset,
+                hasMatches: headersHasMatches,
+              ),
+            if (RequestSearchScanner.hasData(request.queryParameters))
+              section(
+                'Query Parameters',
+                request.queryParameters,
+                offset: scanner.queryParamsOffset,
+                hasMatches: queryParamsHasMatches,
+              ),
+            if (graphqlInfo != null)
+              _buildExpandableSection(
+                context: context,
+                txtCopy: graphqlQuery,
+                title: 'GraphQL Query',
+                forceExpanded: graphqlQueryHasMatches,
+                children: _buildGraphqlQueryBlock(
+                  graphqlQuery,
+                  isTreeView: state.isTreeView,
+                  isDarkMode: state.isDarkMode,
+                  searchQuery: query,
+                  matchIndexOffset: scanner.graphqlQueryOffset,
+                  expandChildren:
+                      state.expandChildren || graphqlQueryHasMatches,
+                ),
+              ),
+            if (graphqlInfo == null &&
+                RequestSearchScanner.hasData(request.requestBody))
+              section(
+                'Request Body${request.requestBody is FormData ? " (Form Data)" : ""}',
+                request.requestBody,
+                offset: scanner.requestBodyOffset,
+                hasMatches: requestBodyHasMatches,
+              ),
+            if (RequestSearchScanner.hasData(request.graphqlRequestVars))
+              section(
+                'GraphQL Request Vars',
+                request.graphqlRequestVars,
+                offset: scanner.graphqlVarsOffset,
+                hasMatches: graphqlVarsHasMatches,
+              ),
+            if (RequestSearchScanner.hasData(request.responseBody))
+              section(
+                'Response Body',
+                request.responseBody,
+                offset: scanner.responseBodyOffset,
+                hasMatches: responseBodyHasMatches,
+              ),
+          ],
         );
       },
     );
   }
-
-  // ... (keeping other methods, updating _buildDataBlock below)
 
   Widget _buildExpandableSection({
     required BuildContext context,
@@ -356,7 +278,6 @@ class RequestDetailsPage extends StatelessWidget {
     String url, {
     required String searchQuery,
     required bool isDarkMode,
-    required int matchIndexOffset,
   }) {
     // Reuse the scanner's builder so the rendered text is identical to the text
     // its match count was computed from (keeping the offsets aligned).
@@ -372,18 +293,9 @@ class RequestDetailsPage extends StatelessWidget {
         text: text,
         searchQuery: searchQuery,
         isDarkMode: isDarkMode,
-        matchIndexOffset: matchIndexOffset,
         style: const TextStyle(fontSize: 16.0),
       ),
     );
-  }
-
-  bool _hasData(dynamic data) {
-    if (data == null) return false;
-    if (data is Map) return data.isNotEmpty;
-    if (data is List) return data.isNotEmpty;
-    if (data is String) return data.trim().isNotEmpty;
-    return true;
   }
 
   List<Widget> _buildGraphqlQueryBlock(
@@ -451,12 +363,6 @@ class RequestDetailsPage extends StatelessWidget {
     required int matchIndexOffset,
     required bool expandChildren,
   }) {
-    if (data == null) return [];
-
-    if ((data is Map || data is String || data is List) && data.isEmpty) {
-      return [];
-    }
-
     return [
       isTreeView
           ? JsonTreeView(
@@ -483,8 +389,6 @@ class RequestDetailsPage extends StatelessWidget {
   }) {
     final prettyprint = JsonPrettyConverter().convert(text);
     final lines = prettyprint.split('\n');
-
-    if (lines.isEmpty) return const SizedBox();
 
     // If only one line, return as before (optimization)
     if (lines.length == 1) {

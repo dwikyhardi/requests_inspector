@@ -4,11 +4,11 @@ class RunAgainButton extends StatefulWidget {
   const RunAgainButton({
     super.key,
     required this.onTap,
-    required this.isDarkMode, // Pass isDarkMode directly
+    required this.isDarkMode,
   });
 
   final Future<void> Function() onTap;
-  final bool isDarkMode; // New parameter
+  final bool isDarkMode;
 
   @override
   State<RunAgainButton> createState() => _RunAgainButtonState();
@@ -19,7 +19,6 @@ class _RunAgainButtonState extends State<RunAgainButton> {
 
   @override
   Widget build(BuildContext context) {
-    // No need for a Selector here, as isDarkMode is passed as a direct prop
     return _isLoading
         ? const Center(
             child: Padding(

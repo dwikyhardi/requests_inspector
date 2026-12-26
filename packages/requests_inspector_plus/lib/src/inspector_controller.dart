@@ -60,14 +60,15 @@ class InspectorController extends ChangeNotifier {
     required bool defaultIsDarkMode,
     required bool liveViewer,
   })  : _enabled = enabled,
-        _showInspectorOn = showInspectorOn,
         _onStoppingRequest = onStoppingRequest,
         _isTreeView = defaultTreeViewEnabled,
         _expandChildren = defaultExpandChildren,
         _isDarkMode = defaultIsDarkMode,
         _isLiveViewerAllowed = enabled && liveViewer,
         _onStoppingResponse = onStoppingResponse {
-    if (_enabled && _allowShaking) {
+    if (_enabled &&
+        (showInspectorOn == ShowInspectorOn.Shaking ||
+            showInspectorOn == ShowInspectorOn.Both)) {
       _shakeDetector = ShakeDetector.autoStart(
         onPhoneShake: showInspector,
         minimumShakeCount: 3,
@@ -77,9 +78,8 @@ class InspectorController extends ChangeNotifier {
 
   static InspectorController? _singleton;
 
-  late final bool _enabled;
+  final bool _enabled;
   final bool _isLiveViewerAllowed;
-  late final ShowInspectorOn _showInspectorOn;
   ShakeDetector? _shakeDetector;
   StoppingRequestCallback? _onStoppingRequest;
   StoppingResponseCallback? _onStoppingResponse;
@@ -153,21 +153,15 @@ class InspectorController extends ChangeNotifier {
   int _totalMatches = 0;
   int _currentMatchIndex = -1;
 
-  // Search & Filters state
   String _searchUrlQuery = '';
   RequestMethod? _filterRequestMethod;
   int? _filterStatusCode;
 
-  // ------------------------------
-
-  // Stoppers Filter State
   /// TODO: Would be better if we used the [RequestStopperFilter] and [ResponseStopperFilter] classes instead of these separate fields.
   RequestMethod? _requestStopperFilterMethod;
   String? _requestStopperFilterUrl;
   int? _responseStopperFilterStatusCode;
   String? _responseStopperFilterUrl;
-
-  // ------------------------------
 
   RequestMethod? get requestStopperFilterMethod => _requestStopperFilterMethod;
 
@@ -222,9 +216,8 @@ class InspectorController extends ChangeNotifier {
       filterRequestMethod != null ||
       filterStatusCode != null;
 
-  // Computed filtered + searched list
   List<RequestDetails> get filteredRequestsList {
-    Iterable<RequestDetails> list = [..._requestsList];
+    Iterable<RequestDetails> list = _requestsList;
 
     if (_filterRequestMethod != null) {
       list = list.where(
@@ -233,9 +226,7 @@ class InspectorController extends ChangeNotifier {
     }
 
     if (_filterStatusCode != null) {
-      list = list.where(
-        RequestStatusCodeFilter(_filterStatusCode!).requestFilter,
-      );
+      list = list.where((r) => r.statusCode == _filterStatusCode);
     }
 
     if (_searchUrlQuery.trim().isNotEmpty) {
@@ -244,11 +235,6 @@ class InspectorController extends ChangeNotifier {
 
     return list.toList(growable: false);
   }
-
-  bool get _allowShaking => [
-        ShowInspectorOn.Shaking,
-        ShowInspectorOn.Both,
-      ].contains(_showInspectorOn);
 
   set selectedTab(int value) {
     if (_selectedTab == value) return;
@@ -276,7 +262,6 @@ class InspectorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // setters for search & filters
   void searchForRequests(String value) {
     if (_searchUrlQuery == value) return;
     _searchUrlQuery = value;
@@ -301,11 +286,7 @@ class InspectorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void clearSearch() {
-    if (_searchUrlQuery.isEmpty) return;
-    _searchUrlQuery = '';
-    notifyListeners();
-  }
+  void clearSearch() => searchForRequests('');
 
   void setRequestStopperFilterMethod(RequestMethod? method) {
     if (_requestStopperFilterMethod == method) return;
@@ -421,45 +402,32 @@ class InspectorController extends ChangeNotifier {
     Rect? sharePositionOrigin,
     ShareType shareType = ShareType.NormalLog,
   }) {
+    late final curlContent = CurlCommandGenerator(_selectedRequest!).generate();
     String? requestShareContent;
     if (shareType == ShareType.CurlCommand) {
-      final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
-      requestShareContent = curlCommandGenerator.generate();
+      requestShareContent = curlContent;
     } else if (shareType == ShareType.NormalLog) {
       requestShareContent = _normalLog(_selectedRequest!);
-    } else if (shareType == ShareType.Har) {
-      final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
-      final curlContent = curlCommandGenerator.generate();
-
+    } else if (shareType == ShareType.Har || shareType == ShareType.HarFile) {
       final harGenerator = HarGenerator();
       requestShareContent = harGenerator.generate(
         request: _selectedRequest!,
         curlCommand: curlContent,
       );
-    } else if (shareType == ShareType.HarFile) {
-      final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
-      final curlContent = curlCommandGenerator.generate();
 
-      final harGenerator = HarGenerator();
-      final harJson = harGenerator.generate(
-        request: _selectedRequest!,
-        curlCommand: curlContent,
-      );
+      if (shareType == ShareType.HarFile) {
+        final file = XFile.fromData(
+          utf8.encode(requestShareContent),
+          name: 'request.har',
+          mimeType: 'application/json',
+        );
 
-      final file = XFile.fromData(
-        utf8.encode(harJson),
-        name: 'request.har',
-        mimeType: 'application/json',
-      );
-
-      SharePlus.instance.share(
-        ShareParams(files: [file], sharePositionOrigin: sharePositionOrigin),
-      );
-      return;
+        SharePlus.instance.share(
+          ShareParams(files: [file], sharePositionOrigin: sharePositionOrigin),
+        );
+        return;
+      }
     } else {
-      final curlCommandGenerator = CurlCommandGenerator(_selectedRequest!);
-      final curlContent = curlCommandGenerator.generate();
-
       final normalLogContent = _normalLog(_selectedRequest!);
 
       requestShareContent =

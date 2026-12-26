@@ -31,13 +31,6 @@ class GraphqlTreeView extends StatelessWidget {
   })  : _isDarkMode = isDarkMode,
         _expandChildren = expandChildren;
 
-  /// Produces the linearized text used to count search matches for this widget.
-  ///
-  /// It must stay in sync with how the tree assigns match offsets so that the
-  /// total match count reserved by the parent equals the sum consumed by the
-  /// rendered nodes.
-  static String flatten(String query) => flattenGraphql(query);
-
   @override
   Widget build(BuildContext context) {
     final nodes = parseGraphql(data);
@@ -61,28 +54,28 @@ class GraphqlTreeView extends StatelessWidget {
   int _assignOffsets(GraphqlNode node, int offset) {
     if (!node.isBlock) {
       node.headerOffset = offset;
-      node.headerMatches =
+      final headerMatches =
           SearchHelper.findMatches(text: node.header, query: searchQuery)
               .length;
-      node.subtreeMatches = node.headerMatches;
-      return offset + node.headerMatches;
+      node.subtreeMatches = headerMatches;
+      return offset + headerMatches;
     }
 
     final start = offset;
     node.headerOffset = offset;
-    node.headerMatches =
+    final headerMatches =
         SearchHelper.findMatches(text: node.openLineText, query: searchQuery)
             .length;
-    offset += node.headerMatches;
+    offset += headerMatches;
 
     for (final child in node.children!) {
       offset = _assignOffsets(child, offset);
     }
 
     node.closeOffset = offset;
-    node.closeMatches =
+    final closeMatches =
         SearchHelper.findMatches(text: '}', query: searchQuery).length;
-    offset += node.closeMatches;
+    offset += closeMatches;
 
     node.subtreeMatches = offset - start;
     return offset;

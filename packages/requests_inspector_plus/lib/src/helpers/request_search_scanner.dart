@@ -1,7 +1,7 @@
-import '../graphql_tree_view_widget.dart';
 import '../json_pretty_converter.dart';
 import '../json_tree_view_widget.dart';
 import '../request_details.dart';
+import 'graphql_document.dart';
 import 'graphql_helper.dart';
 import 'inspector_helper.dart';
 import 'search_helper.dart';
@@ -17,12 +17,8 @@ import 'search_helper.dart';
 ///  * the per-section offsets the page assigns to its highlighted widgets, and
 ///  * the matches a section actually renders.
 ///
-/// Previously these were computed independently (and over pretty-printed JSON),
-/// which desynced them in two ways: sections that are not rendered were still
-/// counted (most notably the raw request body when a GraphQL query is shown
-/// instead), and JSON counted over pretty text diverged from what the tree view
-/// highlights. This scanner is the single source of truth that both the
-/// controller and the page consume so those three views can never drift apart.
+/// This scanner is the single source of truth that both the controller and the
+/// page consume, so those three views can never drift apart.
 class RequestSearchScanner {
   RequestSearchScanner({
     required this.request,
@@ -36,7 +32,6 @@ class RequestSearchScanner {
   final String query;
   final bool isTreeView;
 
-  int timeAndUrlOffset = 0;
   int timeAndUrlCount = 0;
 
   int headersOffset = 0;
@@ -59,17 +54,10 @@ class RequestSearchScanner {
 
   int total = 0;
 
-  /// Whether a GraphQL query/mutation is rendered (instead of the raw body).
-  bool get hasGraphqlQuery => GraphQLHelper.parse(request.requestBody) != null;
-
-  /// The GraphQL query/mutation document, or an empty string when absent.
-  String get graphqlQuery =>
-      GraphQLHelper.parse(request.requestBody)?.query ?? '';
-
   void _compute() {
+    final graphqlQuery = GraphQLHelper.parse(request.requestBody)?.query;
     var offset = 0;
 
-    timeAndUrlOffset = offset;
     timeAndUrlCount = SearchHelper.findMatches(
       text: buildTimeAndUrlText(
         sentTime: request.sentTime,
@@ -81,41 +69,39 @@ class RequestSearchScanner {
     offset += timeAndUrlCount;
 
     headersOffset = offset;
-    headersCount = _hasData(request.headers) ? _jsonCount(request.headers) : 0;
+    headersCount = hasData(request.headers) ? _jsonCount(request.headers) : 0;
     offset += headersCount;
 
     queryParamsOffset = offset;
-    queryParamsCount = _hasData(request.queryParameters)
+    queryParamsCount = hasData(request.queryParameters)
         ? _jsonCount(request.queryParameters)
         : 0;
     offset += queryParamsCount;
 
     graphqlQueryOffset = offset;
-    if (hasGraphqlQuery) {
+    if (graphqlQuery != null) {
       final searchText =
-          isTreeView ? GraphqlTreeView.flatten(graphqlQuery) : graphqlQuery;
+          isTreeView ? flattenGraphql(graphqlQuery) : graphqlQuery;
       graphqlQueryCount =
           SearchHelper.findMatches(text: searchText, query: query).length;
-    } else {
-      graphqlQueryCount = 0;
     }
     offset += graphqlQueryCount;
 
     requestBodyOffset = offset;
-    requestBodyCount = (!hasGraphqlQuery && _hasData(request.requestBody))
+    requestBodyCount = (graphqlQuery == null && hasData(request.requestBody))
         ? _jsonCount(request.requestBody)
         : 0;
     offset += requestBodyCount;
 
     graphqlVarsOffset = offset;
-    graphqlVarsCount = _hasData(request.graphqlRequestVars)
+    graphqlVarsCount = hasData(request.graphqlRequestVars)
         ? _jsonCount(request.graphqlRequestVars)
         : 0;
     offset += graphqlVarsCount;
 
     responseBodyOffset = offset;
     responseBodyCount =
-        _hasData(request.responseBody) ? _jsonCount(request.responseBody) : 0;
+        hasData(request.responseBody) ? _jsonCount(request.responseBody) : 0;
     offset += responseBodyCount;
 
     total = offset;
@@ -152,7 +138,7 @@ class RequestSearchScanner {
     return text;
   }
 
-  static bool _hasData(dynamic data) {
+  static bool hasData(dynamic data) {
     if (data == null) return false;
     if (data is Map) return data.isNotEmpty;
     if (data is List) return data.isNotEmpty;

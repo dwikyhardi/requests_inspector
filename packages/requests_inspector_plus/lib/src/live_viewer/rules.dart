@@ -12,6 +12,7 @@ import '../helpers/masked_names.dart';
 import '../helpers/sensitive_data_masker.dart';
 import 'captured_request.dart';
 import 'rule_match.dart';
+import 'unmask.dart';
 import 'wire.dart';
 
 /// Rules change what happens to a request. The computer makes them, the phone
@@ -225,15 +226,11 @@ class RedirectRule extends AnswerRule {
   }
 
   String _address(String path) {
-    final prefix = removePrefix.endsWith('/')
-        ? removePrefix.substring(0, removePrefix.length - 1)
-        : removePrefix;
+    final prefix = removePrefix.replaceFirst(RegExp(r'/$'), '');
     if (prefix.isNotEmpty && (path == prefix || path.startsWith('$prefix/'))) {
       path = path.substring(prefix.length);
     }
-    final base = '$to';
-    return '${base.endsWith('/') ? base.substring(0, base.length - 1) : base}'
-        '$path';
+    return '${'$to'.replaceFirst(RegExp(r'/$'), '')}$path';
   }
 
   @override
@@ -287,7 +284,7 @@ class RedirectedRequest {
 
   /// For the person who makes the rule. Has names only, no values.
   Map<String, dynamic> toJson() => {
-    'address': '${address.replace(query: '')}'.replaceFirst(RegExp(r'\?$'), ''),
+    'address': '$address'.split('?').first,
     'headers': headers.keys.toList(),
     'removed': {
       for (final MapEntry(:key, :value) in removed.entries) key: value.toList(),
@@ -335,11 +332,9 @@ class _RedirectAdapter implements HttpClientAdapter {
             // What was allowed, was allowed for the server of the rule only.
             : _Cleaner(_masker, const {}).headers(current.headers),
       );
-      next
-        ..data = null
-        ..headers.removeWhere(
-          (name, _) => name.toLowerCase() == Headers.contentTypeHeader,
-        );
+      next.headers.removeWhere(
+        (name, _) => name.toLowerCase() == Headers.contentTypeHeader,
+      );
       current = next;
       response = await send(current);
     }
@@ -353,11 +348,7 @@ class _RedirectAdapter implements HttpClientAdapter {
     final isRedirect =
         response.statusCode == 303 ||
         isRead && const {301, 302, 307, 308}.contains(response.statusCode);
-    final header = response.headers.entries
-        .where((header) => header.key.toLowerCase() == 'location')
-        .firstOrNull
-        ?.value
-        .firstOrNull;
+    final header = Headers.fromMap(response.headers)['location']?.firstOrNull;
     if (!isRedirect || header == null) return null;
     final location = request.uri.resolve(header);
     return location.isScheme('http') || location.isScheme('https')
@@ -373,9 +364,7 @@ class _RedirectAdapter implements HttpClientAdapter {
 class _Cleaner {
   _Cleaner(SensitiveDataMasker? masker, this._allowed)
     : _names = {
-        'authorization',
         'proxy-authorization',
-        'cookie',
         ...SensitiveDataMasker.defaultMaskedKeys,
         ...?masker?.maskedKeys,
       };
@@ -443,8 +432,8 @@ class _Cleaner {
       );
     }
     final isChecked = switch (body) {
-      null => true,
-      final String text => isForm || text.trim().isEmpty || _json(text) != null,
+      final String text =>
+        isForm || text.trim().isEmpty || decodeJson(text) != null,
       final FormData data => data.files.isEmpty,
       List<int>() || Stream() => false,
       _ => true,
@@ -483,7 +472,7 @@ class _Cleaner {
     }
     if (value is List) return [for (final item in value) _clean(item, place)];
     if (value is String) {
-      final decoded = _json(value);
+      final decoded = decodeJson(value);
       if (decoded == null) return value;
       final before = jsonEncode(decoded);
       final after = jsonEncode(_clean(decoded, place));
@@ -494,16 +483,6 @@ class _Cleaner {
     // An object of the app: what it becomes as JSON is what counts.
     final json = jsonDecode(encodeWire(value));
     return json is String ? value : _clean(json, place);
-  }
-
-  static dynamic _json(String text) {
-    final start = text.trimLeft();
-    if (!start.startsWith('{') && !start.startsWith('[')) return null;
-    try {
-      return jsonDecode(text);
-    } on FormatException {
-      return null;
-    }
   }
 }
 
@@ -695,9 +674,7 @@ class SendAgainRules extends Interceptor {
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final rules = _rules();
     final request = options.extra[_requestKey];
-    if (rules.isEmpty || request is! CapturedRequest) {
-      return handler.next(options);
-    }
+    if (request is! CapturedRequest) return handler.next(options);
     unawaited(applyRules(rules, options, () => request, handler));
   }
 

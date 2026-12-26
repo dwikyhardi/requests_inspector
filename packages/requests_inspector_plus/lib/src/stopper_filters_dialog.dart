@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:requests_inspector_plus/src/enums/requests_methods.dart';
+import 'package:requests_inspector_plus/src/filters_dialog.dart';
 import 'package:requests_inspector_plus/src/inspector_controller.dart';
 
 class StopperFiltersDialog extends StatefulWidget {
@@ -19,8 +20,8 @@ class StopperFiltersDialog extends StatefulWidget {
 enum StopperType { request, response }
 
 class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
-  late final TextEditingController _urlController;
-  late final TextEditingController _statusCodeController;
+  final _urlController = TextEditingController();
+  final _statusCodeController = TextEditingController();
   RequestMethod? _selectedMethod;
 
   @override
@@ -28,8 +29,6 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
     super.initState();
 
     final controller = InspectorController();
-    _urlController = TextEditingController();
-    _statusCodeController = TextEditingController();
 
     if (widget.stopperType == StopperType.request) {
       _selectedMethod = controller.requestStopperFilterMethod;
@@ -49,19 +48,6 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
     super.dispose();
   }
 
-  ButtonStyle _getButtonStyle(bool isPrimary) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: isPrimary
-          ? (widget.isDarkMode ? Colors.grey[600] : Colors.grey[300])
-          : (widget.isDarkMode ? Colors.grey[700] : Colors.grey[400]),
-      foregroundColor: widget.isDarkMode ? Colors.white : Colors.black87,
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final title = widget.stopperType == StopperType.request
@@ -75,30 +61,9 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (widget.stopperType == StopperType.request)
-              DropdownButtonFormField<RequestMethod?>(
-                decoration: const InputDecoration(
-                  labelText: 'Request Method',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                initialValue: _selectedMethod,
-                items: [
-                  const DropdownMenuItem<RequestMethod?>(
-                    value: null,
-                    child: Text('Any'),
-                  ),
-                  ...RequestMethod.values.map(
-                    (m) => DropdownMenuItem<RequestMethod?>(
-                      value: m,
-                      child: Text(m.name),
-                    ),
-                  ),
-                ],
-                onChanged: (value) {
-                  setState(() {
-                    _selectedMethod = value;
-                  });
-                },
+              RequestMethodDropdown(
+                value: _selectedMethod,
+                onChanged: (value) => setState(() => _selectedMethod = value),
               ),
             if (widget.stopperType == StopperType.request)
               const SizedBox(height: 12),
@@ -129,7 +94,7 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
       ),
       actions: [
         ElevatedButton.icon(
-          style: _getButtonStyle(false),
+          style: filterButtonStyle(false, isDarkMode: widget.isDarkMode),
           icon: const Icon(Icons.clear_all),
           label: const Text('Clear'),
           onPressed: () {
@@ -148,7 +113,7 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
           },
         ),
         ElevatedButton.icon(
-          style: _getButtonStyle(true),
+          style: filterButtonStyle(true, isDarkMode: widget.isDarkMode),
           icon: const Icon(Icons.check),
           label: const Text('Apply'),
           onPressed: () {
@@ -159,11 +124,9 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
               c.requestStopperEnabled = true;
             } else {
               c.setResponseStopperFilterUrl(_urlController.text);
-              int? status;
-              if (_statusCodeController.text.trim().isNotEmpty) {
-                status = int.tryParse(_statusCodeController.text.trim());
-              }
-              c.setResponseStopperFilterStatusCode(status);
+              c.setResponseStopperFilterStatusCode(
+                int.tryParse(_statusCodeController.text),
+              );
               c.responseStopperEnabled = true;
             }
             Navigator.of(context).pop();

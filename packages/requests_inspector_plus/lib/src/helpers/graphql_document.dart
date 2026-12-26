@@ -2,7 +2,8 @@
 /// that the live viewer on the computer can use it without Flutter.
 library;
 
-/// The lines of [query], one for each field and brace.
+/// The lines of [query], one for each field and brace. The search counts its
+/// matches in this text, so it must stay in sync with what the tree shows.
 String flattenGraphql(String query) {
   final nodes = parseGraphql(query);
   final lines = <String>[];
@@ -157,9 +158,7 @@ class GraphqlNode {
   final List<GraphqlNode>? children;
 
   int headerOffset = 0;
-  int headerMatches = 0;
   int closeOffset = 0;
-  int closeMatches = 0;
   int subtreeMatches = 0;
 
   bool get isBlock => children != null;

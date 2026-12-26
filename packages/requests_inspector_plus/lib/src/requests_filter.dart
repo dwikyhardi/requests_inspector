@@ -19,19 +19,6 @@ class RequestMethodFilter implements RequestFilter {
       (requestDetails) => requestDetails.methodName == requestMethod.name;
 }
 
-class RequestUrlFilter implements RequestFilter {
-  const RequestUrlFilter(this.url);
-
-  final String url;
-
-  @override
-  bool Function(RequestDetails requestDetails) get requestFilter =>
-      (requestDetails) => requestDetails.url
-          .trim()
-          .toLowerCase()
-          .contains(url.trim().toLowerCase());
-}
-
 /// Matches a request against a free-text [query] across the fields a user can
 /// reasonably search for in the requests list.
 ///
@@ -49,7 +36,6 @@ class RequestSearchFilter implements RequestFilter {
   bool Function(RequestDetails requestDetails) get requestFilter =>
       (requestDetails) {
         final normalizedQuery = query.trim().toLowerCase();
-        if (normalizedQuery.isEmpty) return true;
 
         final haystacks = <String?>[
           requestDetails.url,
@@ -61,14 +47,4 @@ class RequestSearchFilter implements RequestFilter {
         return haystacks.any((value) =>
             value != null && value.toLowerCase().contains(normalizedQuery));
       };
-}
-
-class RequestStatusCodeFilter implements RequestFilter {
-  const RequestStatusCodeFilter(this.statusCode);
-
-  final int statusCode;
-
-  @override
-  bool Function(RequestDetails requestDetails) get requestFilter =>
-      (requestDetails) => requestDetails.statusCode == statusCode;
 }
