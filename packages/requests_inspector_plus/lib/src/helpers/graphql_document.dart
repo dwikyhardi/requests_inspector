@@ -29,9 +29,13 @@ String flattenGraphql(String query) {
 List<GraphqlNode> parseGraphql(String source) =>
     _Parser(_tokenize(source)).parseDocument();
 
-/// Splits [source] into `{`, `}`, and "word" tokens. Parentheses/brackets are
-/// kept glued to their preceding name (so `field(a: 1, b: 2)` is one token),
-/// while top-level whitespace and commas act as separators.
+/// A text in the arguments, which may hold brackets and `#`.
+final _text = RegExp(r'"""(?:\\"""|[\s\S])*?"""|"(?:[^"\\\n\r]|\\.)*"');
+
+/// Splits [source] into `{`, `}`, and "word" tokens. An alias, arguments and
+/// directives are kept glued to their field (so `me: user(a: 1) @live` is one
+/// token), while top-level whitespace and commas act as separators. Comments
+/// are left out.
 List<String> _tokenize(String source) {
   final tokens = <String>[];
   final buffer = StringBuffer();
@@ -39,13 +43,31 @@ List<String> _tokenize(String source) {
 
   void flush() {
     final value = buffer.toString().trim();
-    if (value.isNotEmpty) tokens.add(value);
     buffer.clear();
+    if (value.isEmpty) return;
+    final last = tokens.lastOrNull ?? '{';
+    if (last == '{' || last == '}') {
+      tokens.add(value);
+    } else if (value.startsWith('(') || value.startsWith(':')) {
+      tokens.last = '$last$value';
+    } else if (value.startsWith('@') || last.endsWith(':')) {
+      tokens.last = '$last $value';
+    } else {
+      tokens.add(value);
+    }
   }
 
   for (var i = 0; i < source.length; i++) {
     final char = source[i];
-    if (depth == 0) {
+    final text = char == '"' ? _text.matchAsPrefix(source, i) : null;
+    if (char == '#') {
+      while (i + 1 < source.length && !'\n\r'.contains(source[i + 1])) {
+        i++;
+      }
+    } else if (text != null) {
+      buffer.write(text[0]);
+      i = text.end - 1;
+    } else if (depth == 0) {
       if (char == '{' || char == '}') {
         flush();
         tokens.add(char);

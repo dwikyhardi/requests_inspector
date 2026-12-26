@@ -27,6 +27,9 @@
 - Smaller fixes: folding of GraphQL arguments over several lines, emoji at the
   end of a row, empty bodies written over several lines, names with "IDs", the
   warning about ***, and texts in the dialogs for changes and files.
+- Only a body that starts like a GraphQL document is shown as one. The document
+  leaves comments out, keeps an alias and directives on the line of their field,
+  and reads texts with brackets in the arguments.
 
 ## 0.1.0
 

@@ -42,6 +42,8 @@
 - A WebSocket message can be shared.
 - One more shake no longer opens the inspector again after you closed it, and a phone without the sensor reports no error.
 - The status filter of the response Stopper takes only digits. Before, other text turned the filter off and stopped everything.
+- Only a body that starts like a GraphQL document counts as GraphQL. Before, a search such as `{"query": "shoes", "page": 2}` was shown without its other fields, and the cURL command of `query=shoes&page=1` sent another body. A field that is called `query` or `subscription` no longer gives the request its name.
+- The tree of a GraphQL document leaves comments out, keeps an alias and directives on the line of their field, and reads texts with brackets in the arguments.
 
 ## 1.2.0
 

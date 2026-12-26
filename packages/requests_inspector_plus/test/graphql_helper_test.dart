@@ -66,6 +66,51 @@ void main() {
       expect(GraphQLHelper.parse('just a plain string'), isNull);
     });
 
+    test('leaves bodies alone that only look a little like GraphQL', () {
+      for (final body in [
+        'query=shoes&page=1',
+        'query',
+        'queryName { a }',
+        'mutation of the week (new)',
+        'fragments of text',
+        '# ' * 5000,
+      ]) {
+        expect(GraphQLHelper.parse(body), isNull, reason: body);
+        expect(GraphQLHelper.parse({'query': body}), isNull, reason: body);
+      }
+      expect(GraphQLHelper.parse({'query': 'shoes', 'page': 2}), isNull);
+      expect(GraphQLHelper.parse('{"query":"shoes","page":2}'), isNull);
+      expect(GraphQLHelper.parse({'query': '{"match":{}}'}), isNull);
+    });
+
+    test('knows every way a document can start', () {
+      for (final (document, name) in [
+        ('{ user { id } }', null),
+        ('{...UserField}', null),
+        ('query{user{id}}', null),
+        (r'query($id: ID!) { user(id: $id) { id } }', null),
+        ('query @cached { user }', null),
+        ('query GetUser @cached { user }', 'GetUser'),
+        (r'mutation Add($a: In = {b: 1}) { add(a: $a) }', 'Add'),
+        ('\n# the user (all of it)\nquery GetUser { user }', 'GetUser'),
+        ('fragment F on User { id }\nquery GetUser { ...F }', 'GetUser'),
+      ]) {
+        final info = GraphQLHelper.parse({'query': document});
+        expect(info?.query, document);
+        expect(info!.operationName, name, reason: document);
+      }
+    });
+
+    test('takes no operation name from the fields', () {
+      for (final document in [
+        'query { subscription plan }',
+        'query { a(b: "query c") # mutation d\n }',
+      ]) {
+        final info = GraphQLHelper.parse(document);
+        expect(info!.operationName, isNull, reason: document);
+      }
+    });
+
     test('RequestDetails uses GraphQL operation name as fallback', () {
       final formData = FormData.fromMap({
         'operations':
