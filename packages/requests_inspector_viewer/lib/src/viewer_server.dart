@@ -320,7 +320,7 @@ class ViewerServer {
     _dropPaused(phone);
     // What was sent over that connection may be lost.
     _failCommands(phone);
-    phone.bodies.keys.forEach(phone.askForBody);
+    phone.askAgain();
     final connected = phone;
     final gone = phone.gone = Completer<void>();
     socket.listen(
@@ -645,6 +645,7 @@ class ViewerServer {
           }),
         );
       }
+      phone.wanted = number;
       var isLate = false;
       await answer.future.timeout(
         bodyTimeout,
@@ -655,6 +656,7 @@ class ViewerServer {
       );
       return isLate;
     } finally {
+      phone.wanted = null;
       done.complete();
     }
   }
@@ -1113,10 +1115,23 @@ class _Phone {
   /// `null`: not on the phone.
   final bodies = <int, Completer<Uint8List?>>{};
 
+  /// The body that a page waits for now.
+  int? wanted;
+
   /// Done when the body asked for last has come, or not.
   Future<void> asking = Future.value();
 
   void askForBody(int number) => send({'t': 'body', 'number': number});
+
+  /// The others are asked for when somebody opens them again.
+  void askAgain() {
+    final number = wanted;
+    final answer = bodies.remove(number);
+    endBodies();
+    if (number == null || answer == null) return;
+    bodies[number] = answer;
+    askForBody(number);
+  }
 
   void endBodies() {
     for (final answer in bodies.values) {

@@ -64,6 +64,18 @@ Future<int> run(List<String> arguments) async {
     return 0;
   }
 
+  final forgetsAll = options.flag('forget-phones');
+  final memory = Memory.open(Memory.defaultFile(), forgetsAll: forgetsAll);
+  if (forgetsAll) {
+    if (memory.error case final error?) {
+      stderr.writeln('The phones could not be forgotten: $error');
+      return 70;
+    }
+    stdout.writeln(
+      'All phones are forgotten, and there is a new key. A viewer that is '
+      'already running still accepts them until you stop it.',
+    );
+  }
   final page = await _findPage();
   if (page == null) {
     stderr.writeln(
@@ -74,19 +86,6 @@ Future<int> run(List<String> arguments) async {
     return 70;
   }
 
-  final memoryFile = Memory.defaultFile();
-  final forgetsAll = options.flag('forget-phones');
-  final memory = Memory.open(memoryFile, forgetsAll: forgetsAll);
-  if (forgetsAll) {
-    if (memory.error case final error? when memoryFile!.existsSync()) {
-      stderr.writeln('The phones could not be forgotten: $error');
-      return 70;
-    }
-    stdout.writeln(
-      'All phones are forgotten, and there is a new key. A viewer that is '
-      'already running still accepts them until you stop it.',
-    );
-  }
   final ViewerServer server;
   try {
     server = await _start(page, phonePort, pagePort, memory);

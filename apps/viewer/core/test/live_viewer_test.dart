@@ -1540,6 +1540,24 @@ void main() {
       expect(response.data, {'ok': false, 'token': 'secret-from-server'});
     });
 
+    test('a list of whole numbers is JSON, not binary data', () async {
+      await start({'requests': true});
+      final answer = dio.post('/users', data: [1, 2, 3]);
+      await until(() => page.paused.isNotEmpty);
+      final paused = page.paused.single;
+      expect(paused['binary'], isNull);
+      expect((await page.pausedParts(paused['key']))[2], [1, 2, 3]);
+      expect(
+        await page.command({
+          't': 'resume',
+          'key': paused['key'],
+          'edits': {'requestBody': '[4,5]'},
+        }),
+        isNull,
+      );
+      expect((await answer).requestOptions.data, [4, 5]);
+    });
+
     test('bytes of a response stay as they are', () async {
       await start({'responses': true});
       final answer = dio.get(
