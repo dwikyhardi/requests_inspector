@@ -19,6 +19,8 @@ test('the name of a request comes from the method and the path', () => {
     ['GET', '/order-statuses/3', 'Load order status 3'],
     ['GET', '/auth/logout', 'Auth logout'],
     ['GET', '/v1.2/news', 'Load news'],
+    ['GET', '/user-ids', 'Load user IDs'],
+    ['GET', '/user-ids/5', 'Load user ID 5'],
     ['PATCH', '/v1/basket-items/3', 'Update basket item 3'],
     ['PUT', '/profile', 'Update profile'],
     ['DELETE', '/v1/basket-items/1', 'Delete basket item 1'],
@@ -85,7 +87,7 @@ test('the result says what the person changed', () => {
 
 test('field names become words, others stay as they are', () => {
   for (const [field, label] of [
-    ['pickup_time', 'Pickup time'], ['createdAt', 'Created at'], ['imageURL', 'Image URL'], ['id', 'ID'], ['line2', 'Line2'],
+    ['pickup_time', 'Pickup time'], ['createdAt', 'Created at'], ['imageURL', 'Image URL'], ['id', 'ID'], ['userIds', 'User IDs'], ['ids', 'IDs'], ['line2', 'Line2'],
     ['a b', 'a b'], ['3f2a', '3f2a'], ['größe', 'größe'],
   ]) {
     assert.equal(labelOf(field!), label, field);

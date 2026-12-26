@@ -102,12 +102,6 @@ function colorOf(value: string) {
 /** A row has one line. A tab would also be wider than measured. */
 const clean = (text: string) => text.replace(/[\n\r\t]/g, ' ');
 
-/** The text of `row` as it is drawn. */
-function textOfRow(section: Section, layout: RowLayout, row: number) {
-  const { label, pieces } = piecesOf(section, layout, row);
-  return (label ?? '') + pieces.map((piece) => piece.text).join('');
-}
-
 /** `text` with the matches of the search marked. */
 function marked(text: string, query: RegExp | null): ReactNode {
   if (!query || !text) return text;
@@ -138,7 +132,7 @@ const BodyRow = memo(function BodyRow({ section, index, layout, row, top, query,
   const { label, pieces, isBlock, isFolded } = piecesOf(section, layout, row);
   const indent = layout.indentOf(line);
   const { padding, rowHeight } = layout;
-  const kind = section.isNote ? 'note' : section.isReadable ? 'readable' : 'raw';
+  const kind = section.isNote ? 'remark' : section.isReadable ? 'readable' : 'raw';
   return (
     <div
       className={`body-row ${kind} ${isActive ? 'active' : ''} ${isBlock ? 'block' : ''}`}
@@ -175,12 +169,14 @@ const isBefore = (a: Point, b: Point) => a.section - b.section || a.row - b.row 
  * not matter. Text can be selected and copied: the rows that hold the selection stay, and copying
  * builds the text from the lines, also of the rows that are not drawn.
  */
-export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, onFold }: {
+export function BodyView({ sections, emptyNote, query, activeMatch, searchStep, labelledBy, onFold }: {
   sections: readonly Section[];
   /** Shown when there are no sections. */
   emptyNote: string;
   query: RegExp | null;
   activeMatch: SectionMatch | null;
+  /** When it changes, the match is shown again, also after the person scrolled away. */
+  searchStep: number;
   /** The id of the tab. */
   labelledBy: string;
   /** A block was opened or closed. */
@@ -196,7 +192,7 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   /** The rows the selection starts and ends in. */
   const [kept, setKept] = useState<readonly Point[]>([]);
-  const shownMatch = useRef<SectionMatch | null>(null);
+  const shownMatch = useRef<{ match: SectionMatch; searchStep: number } | null>(null);
 
   useLayoutEffect(() => {
     const element = scroller.current!;
@@ -302,8 +298,9 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
   // The search went to another match.
   useLayoutEffect(() => {
     const match = activeMatch, shown = shownMatch.current;
-    if (!match || !metrics || !width || (shown && shown.section === match.section && shown.start === match.start && shown.end === match.end)) return;
-    shownMatch.current = match;
+    const isSame = shown?.searchStep === searchStep && shown.match.section === match?.section && shown.match.start === match.start && shown.match.end === match.end;
+    if (!match || !metrics || !width || isSame) return;
+    shownMatch.current = { match, searchStep };
     const section = sections[match.section]!;
     section.reveal(section.lines.lineAt(match.start));
     const layout = section.layoutFor(width, metrics);
@@ -359,19 +356,32 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
     if (!anchor || !focus) return;
     const [start, end] = isBefore(anchor, focus) <= 0 ? [anchor, focus] : [focus, anchor];
     const text: string[] = [];
+    // Of one line. Both can take several rows, next to each other.
+    let label = '', value = '', isInValue = false;
     for (let index = start.section; index <= end.section; index++) {
       const section = sections[index]!, layout = layouts[index]!;
       const last = index === end.section ? end.row : layout.rowCount - 1;
       for (let row = index === start.section ? start.row : -1; row <= last; row++) {
         if (row < 0 && section.title === null) continue;
         const place = row < 0 ? null : layout.rowAt(row);
-        const shown = place ? textOfRow(section, layout, row) : section.title!;
+        const drawn = place && piecesOf(section, layout, row);
+        const before = drawn?.label ?? '', shown = drawn ? drawn.pieces.map((piece) => piece.text).join('') : section.title!;
         const from = index === start.section && row === start.row ? start.char : 0;
-        const isEnd = index === end.section && row === end.row;
+        const isEnd = index === end.section && row === end.row, to = isEnd ? end.char : Infinity;
         // Whole lines of JSON keep their indent.
-        const indent = place && !section.isReadable && place.part === 0 && from === 0 ? '  '.repeat(section.lines.depthOf(place.line)) : '';
-        text.push(indent + shown.slice(from, isEnd ? end.char : undefined));
-        if (!isEnd && (!place || place.isLast)) text.push('\n');
+        if (place && !section.isReadable && place.part === 0 && from === 0) value += '  '.repeat(section.lines.depthOf(place.line));
+        // A selection that starts in a value takes no label next to it.
+        isInValue ||= from > 0 && from >= before.length;
+        // Without the space that divides them.
+        if (!isInValue) label += before.slice(from, Math.min(to, before.length - 1));
+        value += shown.slice(Math.max(0, from - before.length), Math.max(0, to - before.length));
+        if (isEnd || !place || place.isLast) {
+          text.push(label && value ? `${label} ${value}` : label + value, isEnd ? '' : '\n');
+          label = value = '';
+          isInValue = false;
+        } else if (place.hasBreak) {
+          value += '\n';
+        }
       }
     }
     event.clipboardData.setData('text/plain', copyableOf(text.join('')));

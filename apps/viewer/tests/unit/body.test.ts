@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Lines } from '../../src/lines.ts';
-import { breaksOf, queryFor, readableValue, Section, type Metrics } from '../../src/tabs.ts';
+import { Entry } from '../../src/model.ts';
+import { breaksOf, findMatches, queryFor, readableValue, Section, tabsOf, type Metrics } from '../../src/tabs.ts';
+import { json } from './entry.ts';
 
 /** Every character of the text font is 8 pixels wide, and a space 4. */
 const metrics: Metrics = { scale: 1, cell: 7.5, widest: 20, widthOf: (text, index, isMonospace) => (isMonospace ? 7.5 : text[index] === ' ' ? 4 : 8) };
@@ -44,4 +46,46 @@ test('values are read as they were written', () => {
     .filter((_, line) => line > 0 && !lines.closesBlock(line) && lines.depthOf(line) === 1)
     .map(({ text, isQuiet }) => (isQuiet ? `(${text})` : text));
   assert.deepEqual(values, ['12345678901234567890', 'a "b"', '(Empty text)', '(0 items)', '(Empty)', '(Cake)', '(x)']);
+});
+
+test('search finds text that JSON writes with escapes', () => {
+  for (const [text, body] of [
+    ['say "hi"', String.raw`{"a":"say \"hi\""}`], ['c:\\temp', String.raw`{"a":"C:\\temp"}`], ['a/b', String.raw`{"a":"a\/b"}`],
+    ['café', String.raw`{"a":"caf\u00e9"}`], ['café', String.raw`{"a":"CAF\u00C9"}`], ['a<b', String.raw`{"a":"a\u003cb"}`],
+    ['🙂', String.raw`{"a":"\ud83d\ude42"}`], ['one two', String.raw`{"a":"one\ntwo"}`], ['one two', String.raw`{"a":"one\r\n\ttwo"}`],
+  ] as const) {
+    const section = Section.readable(null, Lines.json(body));
+    assert.equal(findMatches([section], queryFor(text)!).length, 1, body);
+    // It is also marked in what is shown.
+    assert.match(readableValue(section.lines, 1).text, new RegExp(queryFor(text)!.source, 'i'), body);
+  }
+});
+
+test('search takes a sign in front of a word literally', () => {
+  const found = (text: string, query: string) => [...text.matchAll(queryFor(query)!)].map((match) => match[0]);
+  assert.deepEqual(found('1 -1 21', '-1'), ['-1']);
+  assert.deepEqual(found('id _id', '_id'), ['_id']);
+  assert.deepEqual(found('a-b_c', '-'), ['-']);
+  assert.deepEqual(found('"id":-1,"id":1', '"id": -1'), ['"id":-1']);
+});
+
+test('a row never splits a character that is a pair', () => {
+  const pairs: Metrics = { ...metrics, widthOf: (text, index) => (text[index] === ' ' ? 4 : /[\udc00-\udfff]/.test(text[index]!) ? 0 : /[\ud800-\udbff]/.test(text[index]!) ? 20 : 8) };
+  const text = 'I xxxxxxxx🙂yy';
+  assert.deepEqual(breaksOf(pairs, text, 80, false).map((start, i, starts) => text.slice(start, starts[i + 1])), ['I ', 'xxxxxxxx', '🙂yy']);
+  assert.deepEqual(breaksOf(pairs, '🙂🙂', 10, false), [0, 2]);
+});
+
+test('a short value with a line break takes a row for each line, like a long one', () => {
+  const layout = Section.readable(null, Lines.json(String.raw`{"a":"x\ny","b":1}`)).layoutFor(1200, metrics);
+  assert.equal(layout.rowCount, 3);
+  assert.deepEqual([0, 1].map((row) => layout.rowAt(row).wrappedValue), ['x', 'y']);
+});
+
+test('an empty object or list over several lines is shown as empty', () => {
+  for (const [body, shown] of [['{\n}', 'Empty'], ['[\n\n]', '0 items']] as const) {
+    const [section] = tabsOf(new Entry(json()), ['null', 'null', 'null', 'null', 'null', JSON.stringify(body)])[0]!.sections;
+    assert.equal(section!.layoutFor(800, metrics).rowCount, 1);
+    assert.equal(readableValue(section!.lines, 0).text, shown);
+  }
 });

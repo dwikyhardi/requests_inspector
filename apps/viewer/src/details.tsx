@@ -5,7 +5,7 @@ import { BodyView } from './body.tsx';
 import { Button, IconButton, MenuButton, MenuItem, showMessage, TextField } from './controls.tsx';
 import { addressOf } from './dart.ts';
 import { showEditor } from './editor.tsx';
-import { PartsGone } from './backend.ts';
+import { NotThere, PartsGone } from './backend.ts';
 import { copyAsCurl, copyText, saveHar } from './exports.ts';
 import { formatBytes, formatTime, formatTook } from './format.ts';
 import { activeRules, type Entry } from './model.ts';
@@ -17,13 +17,16 @@ import './details.css';
 
 export function Details({ entry }: { entry: Entry }) {
   const [loaded, setLoaded] = useState<{ entry: Entry; parts: string[]; gone?: PartsGone } | null>(null);
-  const [missing, setMissing] = useState<number | null>(null);
+  const [failed, setFailed] = useState<{ id: number; isRemoved: boolean } | null>(null);
+  const [attempt, retry] = useReducer((count: number) => count + 1, 0);
   // The chosen tab and the raw view stay the same from one request to the next.
   const [tab, setTab] = useState(0);
   const [isRaw, setIsRaw] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [search, setSearch] = useState('');
   const [matchIndex, setMatchIndex] = useState(0);
+  /** Changes with each step, also one to the same match. */
+  const [searchStep, countStep] = useReducer((count: number) => count + 1, 0);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const tabsId = useId();
 
@@ -32,15 +35,15 @@ export function Details({ entry }: { entry: Entry }) {
     let isCurrent = true;
     model.loadParts(entry).then(
       (parts) => isCurrent && setLoaded({ entry, parts }),
-      (error) => isCurrent && (error instanceof PartsGone ? setLoaded({ entry, parts: error.parts.split('\n'), gone: error }) : setMissing(entry.id)),
+      (error) => isCurrent && (error instanceof PartsGone ? setLoaded({ entry, parts: error.parts.split('\n'), gone: error }) : setFailed({ id: entry.id, isRemoved: error instanceof NotThere })),
     );
     return () => void (isCurrent = false);
-  }, [entry.id]);
+  }, [entry.id, attempt]);
 
   const parts = loaded?.entry.id === entry.id ? loaded.parts : null;
-  const isMissing = missing === entry.id && !parts;
+  const failure = failed?.id === entry.id && !parts ? failed : null;
   const allTabs = useMemo(() => (loaded ? tabsOf(loaded.entry, loaded.parts, isRaw) : []), [loaded, isRaw]);
-  const tabs = isMissing ? [] : allTabs;
+  const tabs = failure ? [] : allTabs;
 
   const searched = useDeferredValue(isSearching ? search : '');
   const query = useMemo(() => queryFor(searched), [searched]);
@@ -57,6 +60,7 @@ export function Details({ entry }: { entry: Entry }) {
     if (!matches.length) return;
     const next = (matchIndex + step + matches.length) % matches.length;
     setMatchIndex(next);
+    countStep();
     setTab(matches[next]!.tab);
   };
   const closeSearch = () => {
@@ -123,12 +127,16 @@ export function Details({ entry }: { entry: Entry }) {
           <IconButton icon="close" tip="Close the search (Esc)" onClick={closeSearch} />
         </div>
       )}
-      {isMissing
-        ? <p className="details-missing">This request is no longer in the viewer.</p>
+      {failure
+        ? (
+          <div className="details-missing">
+            {failure.isRemoved ? 'This request is no longer in the viewer.' : <>The viewer did not answer.<Button kind="text" onClick={retry}>Try again</Button></>}
+          </div>
+        )
         : shown && (
           <BodyView
             key={tab} sections={shown.sections} emptyNote={shown.emptyNote} query={query} labelledBy={`${tabsId}-${tab}`}
-            activeMatch={active?.tab === tab ? active.match : null} onFold={redraw}
+            activeMatch={active?.tab === tab ? active.match : null} searchStep={searchStep} onFold={redraw}
           />
         )}
     </section>
@@ -140,16 +148,14 @@ function Header({ entry, parts, gone }: { entry: Entry; parts: string[] | null; 
   const source = useModel((model) => model.sourceOf(entry));
   const hasPhones = useModel((model) => model.sources.length > 1);
   const original = useModel((model) => (entry.againOf === null ? null : model.entryWithId(entry.againOf)));
-  const [isSending, setIsSending] = useState(false);
+  const isSending = useModel((model) => model.sending.has(entry.id));
   const address = useMemo(() => (parts ? addressOf(entry.url, parts[1]!) : entry.query ? `${entry.url}?${entry.query}` : entry.url), [entry, parts]);
   const whyNot = model.whyNotSend(entry);
   const canSend = parts !== null && whyNot === null && !isSending;
 
   const sendAgain = async () => {
     if (!(await confirmSendAgain({ method: entry.method, address, phone: source?.name ?? 'The phone' }))) return;
-    setIsSending(true);
     const error = await model.sendAgain(entry);
-    setIsSending(false);
     showMessage(error ?? 'Sent again. The result is in the list.');
   };
 
@@ -193,7 +199,7 @@ function Header({ entry, parts, gone }: { entry: Entry; parts: string[] | null; 
           {entry.method !== 'WS' && <MenuItem onClick={() => void copyAsCurl(entry)}>Copy as cURL</MenuItem>}
           <MenuItem disabled={!parts} onClick={() => void saveHar([entry], 'this request', `request-${entry.id}.har`)}>Save as HAR…</MenuItem>
           {parts && ([['request', 2], ['response', 5]] as const).map(([name, part]) => !isNothing(parts[part]!) && (
-            <MenuItem key={name} onClick={() => void copyText(linesOf(parts[part]!).format(), `Body of the ${name}`)}>Copy the {name} body</MenuItem>
+            <MenuItem key={name} onClick={() => void copyText(linesOf(parts[part]!).format(), `${entry.cut.includes(part === 2 ? 'requestBody' : 'responseBody') ? 'First part of the body' : 'Body'} of the ${name}`)}>Copy the {name} body</MenuItem>
           ))}
           <MenuItem onClick={() => model.select(null)}>Close these details</MenuItem>
         </MenuButton>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { choose, defaultParts, entry, isInView, openViewer, someEntries, source, until } from './viewer.ts';
+import { choose, defaultParts, entry, isInView, openViewer, someEntries, source, until, type Viewer } from './viewer.ts';
 
 const details = (page: Page) => page.locator('.details');
 const text = (page: Page, shown: string) => details(page).getByText(shown, { exact: true });
@@ -436,4 +436,172 @@ test('copying a selection takes the rows that are not drawn, and no breaks of wr
   const at = whole.indexOf(copied);
   assert.ok(at > 0, 'the copied text is exactly a part of the body');
   assert.ok(at < whole.indexOf('line 4:'));
+});
+
+/** Selects from the start of the row with `first` to the end of the one with `last`, and copies. */
+async function copyRows({ page, clipboard }: Viewer, first: string, last: string) {
+  await page.locator('.body-row', { hasText: last }).waitFor();
+  await page.evaluate(([first, last]) => {
+    const rows = [...document.querySelectorAll('.body-row')], row = (shown: string) => rows.find((each) => each.textContent!.includes(shown))!;
+    getSelection()!.setBaseAndExtent(row(first!), 0, row(last!), row(last!).childNodes.length);
+  }, [first, last]);
+  await page.keyboard.press('ControlOrMeta+C');
+  return clipboard();
+}
+
+test('copying readable values keeps their line breaks and adds nothing where a row was full', async () => {
+  const viewer = await openViewer({ width: 1000, height: 1200 });
+  const url = `https://one.example/${'abcdefghij'.repeat(30)}`, trace = 'line1 of the trace\nline2 of the trace\n\nline4', key = 'k'.repeat(70), value = 'v'.repeat(180);
+  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), JSON.stringify({ start: 1, url, trace, [key]: value, end: 'last' })]);
+  await choose(viewer);
+  assert.equal(await copyRows(viewer, 'Start', 'last'), `Start 1\nURL ${url}\nTrace ${trace}\nK${key.slice(1)} ${value}\nEnd last`);
+  assert.equal(await copyRows(viewer, 'line2', 'last'), `line2 of the trace\n\nline4\nK${key.slice(1)} ${value}\nEnd last`);
+
+  // From inside a value only the value.
+  await viewer.page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.body-row')], at = rows.findIndex((row) => row.textContent!.includes('Kkk'));
+    getSelection()!.setBaseAndExtent(rows[at]!.querySelector('.body-value .value')!.firstChild!, 3, rows[at + 2]!.querySelector('.body-value .value')!.firstChild!, 5);
+  });
+  await viewer.page.keyboard.press('ControlOrMeta+C');
+  assert.match(await viewer.clipboard(), /^v{50,177}$/);
+});
+
+test('a tab without headers shows a remark that is as high as its row', async () => {
+  const viewer = await openViewer();
+  viewer.parts.set('requests/30', ['null', 'null', 'null', 'null', 'null', 'null']);
+  await choose(viewer);
+  await tab(viewer.page, 'Headers').click();
+  const none = viewer.page.locator('.body-row', { hasText: 'None' });
+  await none.first().waitFor();
+  assert.deepEqual(await none.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)), [20, 20]);
+});
+
+test('the next match is shown again when it is the only one', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  viewer.parts.set('requests/30', [...defaultParts.slice(0, 5), JSON.stringify({ items: Array.from({ length: 400 }, (_, i) => ({ text: `day ${i}` })) })]);
+  await choose(viewer);
+  await page.getByRole('button', { name: 'Raw' }).click();
+  await page.getByRole('button', { name: 'Search in details' }).click();
+  const search = page.getByRole('textbox', { name: 'Search in details' });
+  await search.fill('day 321');
+  const view = page.locator('.body-view'), match = page.locator('.body-row.active', { hasText: 'day 321' });
+  const isShown = () => isInView(view, match);
+  await until(page, async () => (await match.count()) > 0 && isShown(), 'the match');
+  for (const next of [() => search.press('Enter'), () => page.getByRole('button', { name: 'Next match' }).click()]) {
+    await view.evaluate((element) => (element.scrollTop = 0));
+    await match.waitFor({ state: 'detached' });
+    await next();
+    await until(page, async () => (await match.count()) > 0 && isShown(), 'the match again');
+  }
+  // Also when its block was closed, which stays closed until then.
+  await view.evaluate((element) => (element.scrollTop = 0));
+  await page.locator('.body-row', { hasText: '"items"' }).click();
+  await viewer.frame();
+  assert.equal(await match.count(), 0);
+  await search.press('Enter');
+  await until(page, async () => (await match.count()) > 0 && isShown(), 'the match in a closed block');
+});
+
+test('a request that could not be loaded can be tried again', async () => {
+  const viewer = await openViewer({ expectedErrors: /status of 500/ });
+  const { page } = viewer;
+  viewer.failing.add('requests/30');
+  await choose(viewer);
+  await details(page).getByText('The viewer did not answer.').waitFor();
+  assert.equal(await details(page).getByText('no longer in the viewer').count(), 0);
+  viewer.failing.clear();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await tab(page, 'Response').waitFor();
+});
+
+test('only the request that is sent again waits for its answer', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  viewer.answer = () => null;
+  await choose(viewer, 3);
+  const sendAgain = page.getByRole('button', { name: 'Send again', exact: true });
+  await sendAgain.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send again' }).click();
+  await until(page, () => sendAgain.isDisabled(), 'the wait');
+  await choose(viewer);
+  await text(page, 'Get user').waitFor();
+  await until(page, () => sendAgain.isEnabled(), 'the other request');
+  await choose(viewer, 3);
+  await text(page, 'Load item 28').waitFor();
+  assert.ok(await sendAgain.isDisabled());
+  await viewer.receive({ t: 'result', command: viewer.sent.at(-1)!.command, error: null });
+  await until(page, () => sendAgain.isEnabled(), 'the answer');
+});
+
+test('a request that was cut is not copied as cURL, and marked in a HAR file', async () => {
+  const cut = { 29: ['responseBody'], 30: ['requestBody', 'responseBody'] } as Record<number, string[]>;
+  const viewer = await openViewer({ entries: someEntries().map((item) => ({ ...item, cut: cut[item.id as number] ?? [] })) });
+  const { page } = viewer;
+  for (const id of [29, 30]) viewer.parts.set(`requests/${id}`, [...defaultParts.slice(0, 2), '"{\\"a\\":\\"bbb"', 'null', 'null', '"{\\"c\\":\\"ddd"']);
+  const save = async (item: string) => {
+    await page.getByRole('button', { name: 'Copy or save more' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await choose(viewer);
+  await save('Copy as cURL');
+  await page.getByText('Not copied: this request is too large, so only its first part is here.').waitFor();
+  assert.equal(await viewer.clipboard(), 'before');
+  await save('Copy the request body');
+  await page.getByText('First part of the body of the request copied').waitFor();
+
+  await save('Save as HAR…');
+  const file = viewer.nextFile();
+  await page.getByRole('button', { name: 'Save file' }).click();
+  assert.equal(JSON.parse((await file).text).log.entries[0].comment, 'Not complete, only the first part is here: requestBody, responseBody');
+  await page.getByText('1 request is too large to be here completely. The file says so in a comment.').waitFor();
+
+  // The command has nothing of the response.
+  await choose(viewer, 2);
+  await save('Copy as cURL');
+  await page.getByText('cURL command copied').waitFor();
+});
+
+test('saving a session counts only bodies that are missing in it', async () => {
+  const viewer = await openViewer({ entries: [entry(1, { onPhone: ['responseBody'] })] });
+  const { page } = viewer;
+  await page.route(/\/api\/session/, (route) => route.fulfill({ body: 'saved', headers: { 'content-disposition': 'attachment; filename="a.session"' } }));
+  const save = async () => {
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Save everything as a session…' }).click();
+    await page.getByRole('dialog').getByText('It will hold the only request as readable text').waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save file' }).click();
+    await download;
+  };
+  // Removed in the meantime.
+  viewer.parts.set('requests/1', null);
+  await save();
+  await viewer.frame();
+  assert.equal(await page.locator('.message:popover-open').count(), 0);
+  viewer.parts.set('requests/1', defaultParts.with(5, 'null'));
+  viewer.gone.add('requests/1');
+  await save();
+  await page.getByText('1 large body could not be got from the phone. The file marks them as not available.').waitFor();
+});
+
+test('a key opens a menu, also after a press on its button that was not a click', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  await choose(viewer);
+  const button = page.getByRole('button', { name: 'Change', exact: true });
+  await button.click();
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 5, box.y + 300);
+  await page.mouse.up();
+  // By its class: without a role it is only hidden for a moment, and the button still counts it as open.
+  await page.locator('.menu').waitFor({ state: 'detached' });
+  await button.press('Enter');
+  await page.getByRole('menu').waitFor();
+  // A click on the button of an open menu closes it.
+  await button.click();
+  await page.getByRole('menu').waitFor({ state: 'detached' });
 });

@@ -62,3 +62,11 @@ test('broken text never makes the scanner fail or loop', () => {
     Lines.json(text.slice(end)).format();
   }
 });
+
+test('an object argument over several lines is not a block of a GraphQL document', () => {
+  const document = documentOf(JSON.stringify({ query: 'mutation {\n f(input: {\n a: 1\n }) { id }\n g(ids: [\n 1\n ])\n}' }));
+  const lines = Lines.graphql(document!);
+  assert.deepEqual(Array.from({ length: lines.length }, (_, i) => [lines.depthOf(i), lines.textOf(i).trim(), lines.closingLine(i)]), [
+    [0, 'mutation {', 9], [1, 'f(input: {', 0], [1, 'a: 1', 0], [1, '}) {', 5], [2, 'id', 0], [1, '}', 0], [1, 'g(ids: [', 0], [1, '1', 0], [1, '])', 0], [0, '}', 0],
+  ]);
+});

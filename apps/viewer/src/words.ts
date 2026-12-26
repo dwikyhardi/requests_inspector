@@ -123,14 +123,14 @@ function fromPath(method: string, path: string): string | null {
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-const short = new Set(['id', 'ids', 'url', 'uri', 'api', 'sms', 'otp', 'qr', 'ip', 'pdf', 'uuid', 'faq', 'gps', 'html']);
+const short = new Set(['id', 'url', 'uri', 'api', 'sms', 'otp', 'qr', 'ip', 'pdf', 'uuid', 'faq', 'gps', 'html']);
 /** `basketItems`, `basket-items` and `basket_items` become `basket items`. */
 const splitWords = (name: string) => name
   .replace(/([a-z\d])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => `${a ?? c} ${b ?? d}`)
   .replace(/[_-]+/g, ' ')
   .trim()
   .split(' ')
-  .map((word) => (short.has(word.toLowerCase()) ? word.toUpperCase() : word.toLowerCase()))
+  .map((word) => (short.has(word.toLowerCase()) ? word.toUpperCase() : word.toLowerCase() === 'ids' ? 'IDs' : word.toLowerCase()))
   .join(' ');
 
 /** The name of a field in words. A name that is not made of words stays as it is. */
@@ -154,5 +154,5 @@ function singularWord(word: string): string {
 }
 
 const irregular = new Map(Object.entries({
-  people: 'person', children: 'child', men: 'man', women: 'woman', movies: 'movie', cookies: 'cookie', caches: 'cache', shoes: 'shoe', shelves: 'shelf',
+  IDs: 'ID', people: 'person', children: 'child', men: 'man', women: 'woman', movies: 'movie', cookies: 'cookie', caches: 'cache', shoes: 'shoe', shelves: 'shelf',
 }));
