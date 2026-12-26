@@ -30,7 +30,7 @@ void main() {
         'curl': _curl(summary, parts.join('\n')),
         'address': addressOf(summary['url'] as String, parts[1]),
         'document': documentOf(parts[2]),
-        'form': _form(parts[2]),
+        'form': jsonDecode(formJsonOf(parts[2]) ?? 'null'),
       },
   };
   final har = harOf([
@@ -210,21 +210,6 @@ String? _curl(Map<String, dynamic> summary, String parts) {
   } on Exception {
     return null;
   }
-}
-
-/// The same as `form` in `web/core.dart`.
-Map<String, dynamic>? _form(String part) {
-  final form = formOf(part);
-  if (form == null) return null;
-  return {
-    'fields': [
-      for (final field in form.fields) [field.key, field.value],
-    ],
-    'files': [
-      for (final file in form.files)
-        [file.key, file.value.filename, file.value.length],
-    ],
-  };
 }
 
 /// [json] as the encoder of Dart writes it with an indent, but with every
