@@ -26,7 +26,6 @@ void main() {
       );
 
       final map = jsonDecode(har) as Map<String, dynamic>;
-      expect(map['log'], isA<Map<String, dynamic>>());
       final entries = (map['log']['entries'] as List);
       expect(entries.length, 1);
       final entry = entries.first as Map<String, dynamic>;

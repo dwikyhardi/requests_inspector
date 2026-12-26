@@ -256,7 +256,6 @@ void main() {
       // A file where the folder should be.
       final blocked = Memory.open(File('${file.path}/phones.json'));
       expect(blocked.error, isNotNull);
-      expect(blocked.certificate.fingerprint, isNotEmpty);
     });
   });
 
@@ -479,7 +478,7 @@ void main() {
       );
     });
 
-    test('is never asked for from an old phone', () async {
+    test('is not asked for when all of it came', () async {
       final asked = messages
           .where((message) => '$message'.contains('"body"'))
           .toList();

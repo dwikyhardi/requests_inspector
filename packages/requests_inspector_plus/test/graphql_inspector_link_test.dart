@@ -36,15 +36,17 @@ void main() {
           },
           errors: [GraphQLError(message: errorMessage)],
         );
-        final failingLink = _ThrowingHttpLink(
-          HttpLinkServerException(
-            response: http.Response(
-              jsonEncode(parsedResponse.response),
-              400,
-              headers: {'content-type': 'application/json'},
+        final failingLink = _FakeHttpLink(
+          Stream.error(
+            HttpLinkServerException(
+              response: http.Response(
+                jsonEncode(parsedResponse.response),
+                400,
+                headers: {'content-type': 'application/json'},
+              ),
+              parsedResponse: parsedResponse,
+              statusCode: 400,
             ),
-            parsedResponse: parsedResponse,
-            statusCode: 400,
           ),
         );
 
@@ -95,18 +97,20 @@ void main() {
           ],
         },
       };
-      final successLink = _SuccessHttpLink(
-        Response(
-          data: const {
-            'products': [
-              {'id': '1'},
-            ],
-          },
-          response: responseBody,
-          context: Context().withEntry(
-            HttpLinkResponseContext(
-              statusCode: 200,
-              headers: {'content-type': 'application/json'},
+      final successLink = _FakeHttpLink(
+        Stream.value(
+          Response(
+            data: const {
+              'products': [
+                {'id': '1'},
+              ],
+            },
+            response: responseBody,
+            context: Context().withEntry(
+              HttpLinkResponseContext(
+                statusCode: 200,
+                headers: {'content-type': 'application/json'},
+              ),
             ),
           ),
         ),
@@ -182,24 +186,13 @@ void main() {
   });
 }
 
-class _ThrowingHttpLink extends HttpLink {
-  _ThrowingHttpLink(this._exception) : super('https://example.com/graphql');
+class _FakeHttpLink extends HttpLink {
+  _FakeHttpLink(this._responses) : super('https://example.com/graphql');
 
-  final HttpLinkServerException _exception;
+  final Stream<Response> _responses;
 
   @override
   Stream<Response> request(Request request, [NextLink? forward]) {
-    return Stream<Response>.error(_exception);
-  }
-}
-
-class _SuccessHttpLink extends HttpLink {
-  _SuccessHttpLink(this._response) : super('https://example.com/graphql');
-
-  final Response _response;
-
-  @override
-  Stream<Response> request(Request request, [NextLink? forward]) async* {
-    yield _response;
+    return _responses;
   }
 }
