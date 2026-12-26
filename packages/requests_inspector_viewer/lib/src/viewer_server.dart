@@ -221,13 +221,14 @@ class ViewerServer {
     }
 
     // The same phone with a new code, and not a second one.
-    if (_knownWith(json['previous']) case final previous?) _forget(previous);
+    final previous = _knownWith(json['previous']);
+    if (previous != null) _forget(previous);
     final known = KnownPhone(
       id: _randomToken(),
       name: cleanName(json['name'], 'phone'),
       platform: cleanName(json['platform'], ''),
       token: _randomToken(),
-    );
+    )..source = previous?.source;
     memory.add(known);
     final phone = _arrive(known);
     onEvent?.call('${phone.name} paired');
@@ -247,18 +248,22 @@ class ViewerServer {
     final id = known.source ??= 'phone-${++_lastSource}';
     _sessions.remove(id);
     final phone = _phones[id] = _Phone(id: id, known: known);
-    phone.name = _uniqueName(phone);
+    phone.name = _uniqueName(known.name, id);
     return phone;
   }
 
-  String _uniqueName(_Phone phone) {
+  /// [wanted], with a number when another source than [id] has it. A saved
+  /// session tells its sources apart by name only.
+  String _uniqueName(String wanted, String id) {
     final names = {
-      for (final other in _phones.values)
-        if (other != phone) other.name,
+      for (final phone in _phones.values)
+        if (phone.id != id) phone.name,
+      for (final MapEntry(:key, :value) in _sessions.entries)
+        if (key != id) value,
     };
-    var name = phone.known.name;
+    var name = wanted;
     for (var i = 2; names.contains(name); i++) {
-      name = '${phone.known.name} $i';
+      name = '$wanted $i';
     }
     return name;
   }
@@ -280,7 +285,7 @@ class ViewerServer {
     // It can have another name since the last time.
     final name = Uri.decodeComponent(request.headers.value('x-name') ?? '');
     known.name = cleanName(name, known.name);
-    phone.name = _uniqueName(phone);
+    phone.name = _uniqueName(known.name, phone.id);
     memory.add(known);
 
     final appRun = request.headers.value('x-app-run');
@@ -297,6 +302,7 @@ class ViewerServer {
     unawaited(previous?.close());
     if (phone.appRun != appRun) {
       phone
+        ..endBodies()
         ..appRun = appRun
         ..lastNumber = confirmed;
     }
@@ -312,6 +318,9 @@ class ViewerServer {
     });
     // The phone continued them when the previous connection ended.
     _dropPaused(phone);
+    // What was sent over that connection may be lost.
+    _failCommands(phone);
+    phone.bodies.keys.forEach(phone.askForBody);
     final connected = phone;
     final gone = phone.gone = Completer<void>();
     socket.listen(
@@ -623,21 +632,28 @@ class ViewerServer {
           phone.appRun != entry.appRun) {
         return false;
       }
-      final answer = phone.bodies[number] ??= Completer();
-      phone.send({'t': 'body', 'number': number});
+      var answer = phone.bodies[number];
+      if (answer == null) {
+        answer = phone.bodies[number] = Completer();
+        phone.askForBody(number);
+        // Also when it comes too late for the page that waits.
+        unawaited(
+          answer.future.then((parts) {
+            if (parts == null || _store[entry.id] == null) return;
+            _store.replaceParts(entry, parts);
+            entry.summary.remove('onPhone');
+          }),
+        );
+      }
       var isLate = false;
-      final parts = await answer.future.timeout(
+      await answer.future.timeout(
         bodyTimeout,
         onTimeout: () {
           isLate = true;
           return null;
         },
       );
-      phone.bodies.remove(number);
-      if (parts == null || _store[entry.id] == null) return isLate;
-      _store.replaceParts(entry, parts);
-      entry.summary.remove('onPhone');
-      return false;
+      return isLate;
     } finally {
       done.complete();
     }
@@ -661,6 +677,9 @@ class ViewerServer {
     await request.response.close();
   }
 
+  /// Of a source that was opened from a file before it was saved again.
+  static final _openedSuffix = RegExp(r' \(opened\)( \d+)?$');
+
   Future<void> _openSession(HttpRequest request) async {
     if (request.contentLength > _maxSessionBytes) {
       return _reply(request, HttpStatus.requestEntityTooLarge, {
@@ -672,10 +691,13 @@ class ViewerServer {
     try {
       final lines = utf8.decoder.bind(request).transform(const LineSplitter());
       await for (final saved in SessionFile.read(lines)) {
-        final name = cleanName(saved.source, 'phone');
-        final id = ids[name] ??= 'session-${++_lastSource}';
+        final id = ids[saved.source] ??= 'session-${++_lastSource}';
         if (!_sessions.containsKey(id)) {
-          _sessions[id] = '$name (opened)';
+          final name = saved.source.replaceFirst(_openedSuffix, '');
+          _sessions[id] = _uniqueName(
+            '${cleanName(name, 'phone')} (opened)',
+            id,
+          );
           _broadcast(_sourcesMessage());
         }
         final entryId = _store.nextId();
@@ -817,7 +839,8 @@ class ViewerServer {
     }
     final id = message['command'];
     final command = _Command((error, [data]) {
-      if (id == null) return;
+      // The page may be closed before the phone answers.
+      if (id == null || !_pages.contains(page)) return;
       page.add(
         jsonEncode({
           't': 'result',
@@ -979,13 +1002,30 @@ class ViewerServer {
 
   /// The page sends each edited part as JSON text. It is decoded here because
   /// JavaScript would round large numbers.
+  // shortcut: a whole number over 64 bits is refused, because Dart rounds it
+  // here and on the phone; send the text itself when somebody needs one.
   static Map<String, dynamic> _decodeEdits(Object? edits) {
     if (edits == null) return const {};
     return (edits as Map<String, dynamic>).map((part, text) {
       if (!_editable.contains(part)) throw _Refused('Can not edit $part.');
-      return MapEntry(part, jsonDecode(text as String));
+      final value = jsonDecode(text as String);
+      for (final match in _textOrNumber.allMatches(text)) {
+        final number = match[0]!;
+        if (_wholeNumber.hasMatch(number) && int.tryParse(number) == null) {
+          throw _Refused(
+            'The number $number is too large to be sent exactly. Nothing was '
+            'sent. Write it in quotes, or as a smaller one.',
+          );
+        }
+      }
+      return MapEntry(part, value);
     });
   }
+
+  static final _textOrNumber = RegExp(
+    r'"[^"\\]*(?:\\.[^"\\]*)*"|-?\d[\d.eE+-]*',
+  );
+  static final _wholeNumber = RegExp(r'^-?\d+$');
 
   Future<void> _reply(
     HttpRequest request,
@@ -1038,7 +1078,7 @@ class ViewerServer {
         )
         .trim();
     if (clean.isEmpty) return fallback;
-    return clean.length > 40 ? clean.substring(0, 40) : clean;
+    return String.fromCharCodes(clean.runes.take(40));
   }
 }
 
@@ -1069,11 +1109,14 @@ class _Phone {
   /// older version ignores that condition.
   bool unnamedGraphQL = false;
 
-  /// Bodies asked for, by the number of their request. `null`: not on the phone.
+  /// Bodies asked for that did not come yet, by the number of their request.
+  /// `null`: not on the phone.
   final bodies = <int, Completer<Uint8List?>>{};
 
   /// Done when the body asked for last has come, or not.
   Future<void> asking = Future.value();
+
+  void askForBody(int number) => send({'t': 'body', 'number': number});
 
   void endBodies() {
     for (final answer in bodies.values) {
