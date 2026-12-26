@@ -10,15 +10,12 @@ environment:
 
 dependencies:
   collection: ^1.19.1
-  connectivity_plus: ^7.1.1
   crypto: ^3.0.6
-  cupertino_ui: ^1.1.7
   dio: ^5.8.0+1
   flutter:
     sdk: flutter
   gql: ^1.0.0+1
   graphql: ^5.2.4
-  graphql_flutter: ^5.3.0
   http: ^1.0.0
   material_ui: ^1.11.1
   provider: ^6.1.5+1

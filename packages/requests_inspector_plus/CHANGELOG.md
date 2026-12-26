@@ -1,5 +1,12 @@
 ## Unreleased
 
+**Breaking changes**
+
+- `connectivity_plus`, `graphql_flutter` and `cupertino_ui` are no longer dependencies, because the package never used them. An app that imports one of them must add it to its own `pubspec.yaml`.
+- The Android permission `ACCESS_NETWORK_STATE` came from `connectivity_plus`. An app that needs it and does not get it from another package must add it to its own `AndroidManifest.xml`.
+
+**Other changes**
+
 - **Security:** `SensitiveDataMasker` now also masks form data, objects with `toJson`, and nested names such as `user[password]`. Before, these values were shown in the inspector or sent to the computer in clear, and a redirect rule could pass nested form fields to the other server. The real request is still never changed. A redirect rule refuses an object that becomes plain text, unless the rule allows bodies that can not be checked.
 - **Security:** `GraphQLInspectorLink` and `addNewRequest` take an optional `masker`. The one of the Dio interceptor never applied to them, although the README said that the computer gets masked values. Pass it there too.
 - `Proxy-Authorization` is masked by default.
