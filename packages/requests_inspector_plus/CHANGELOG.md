@@ -5,6 +5,8 @@
 - `Proxy-Authorization` is masked by default.
 - `SensitiveDataMasker.mask` returns a masked copy of `FormData`, no longer the same object.
 - The query in the address of a GraphQL link is shown as query parameters, and a redirect rule sends it along.
+- A stopped response keeps its headers when they were not edited. Before, the app got none.
+- Edited GraphQL variables of a request that was paused from the computer are sent.
 
 ## 1.2.0
 

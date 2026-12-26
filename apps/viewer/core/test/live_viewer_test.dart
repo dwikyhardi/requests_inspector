@@ -1396,6 +1396,67 @@ void main() {
       expect(sent.headers.value('authorization'), secret);
     });
 
+    test('GraphQL variables can be changed on their own', () async {
+      await start({'requests': true});
+      final answer = dio.post(
+        '/graphql',
+        data: {
+          'query': r'query User($id: ID!) { user(id: $id) { name } }',
+          'variables': {'id': 1, 'pin': '1234'},
+        },
+      );
+      await until(() => page.paused.isNotEmpty);
+      expect(
+        await page.command({
+          't': 'resume',
+          'key': page.paused.single['key'],
+          'edits': {'graphqlRequestVars': '{"id":2,"pin":"***"}'},
+        }),
+        isNull,
+      );
+      await answer;
+      final sent = jsonDecode(api.received.single.body) as Map;
+      expect(sent['variables'], {'id': 2, 'pin': '1234'});
+      expect(sent['query'], startsWith('query User'));
+    });
+
+    test('a body can be added to a request without one', () async {
+      await start({'requests': true});
+      final answer = dio.post('/users');
+      await until(() => page.paused.isNotEmpty);
+      expect(
+        await page.command({
+          't': 'resume',
+          'key': page.paused.single['key'],
+          'edits': {'requestBody': '{"a":1}'},
+        }),
+        isNull,
+      );
+      await answer;
+      expect(api.received.single.body, '{"a":1}');
+      expect(
+        api.received.single.headers.contentType?.mimeType,
+        'application/json',
+      );
+    });
+
+    test('headers sent back as they were shown stay', () async {
+      await start({'responses': true});
+      final answer = dio.get('/users');
+      await until(() => page.paused.isNotEmpty);
+      final key = page.paused.single['key'];
+      final [_, _, _, _, headers, _] = await page.pausedParts(key);
+      expect(
+        await page.command({
+          't': 'resume',
+          'key': key,
+          'edits': {'responseHeaders': jsonEncode(headers)},
+        }),
+        isNull,
+      );
+      expect((await answer).headers['set-cookie'], ['session=secret-cookie']);
+    });
+
     test('a response can be changed', () async {
       await start({'responses': true, 'status': 200});
       final answer = dio.get('/users');
