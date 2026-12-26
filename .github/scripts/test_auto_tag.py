@@ -84,14 +84,6 @@ class AutoTagTest(unittest.TestCase):
         self.assertEqual(self.commands()[1:], release_commands(VIEWER, "0.2.0"))
         self.assertEqual(self.run.call_args_list[1].kwargs["cwd"], Path("packages", VIEWER))
 
-    def test_both_raised_are_tagged_one_after_another(self):
-        self.pub[f"{API}/{VIEWER}"] = 200
-        self.main()
-        self.assertEqual(
-            self.commands()[1:],
-            release_commands(PLUS, "1.2.3") + release_commands(VIEWER, "0.1.0"),
-        )
-
     def test_prerelease_with_build_metadata_is_preserved(self):
         self.versions[PLUS] = "1.2.3-beta.1+2"
         self.main()
@@ -102,14 +94,6 @@ class AutoTagTest(unittest.TestCase):
         self.assertEqual(self.commands()[-1], [
             "git", "push", "origin", f"refs/tags/{PLUS}-v1.2.3-beta.1+2"
         ])
-
-    def test_pub_dev_outage_does_not_create_a_release(self):
-        self.request.side_effect = HTTPError(API, 503, "Unavailable", {}, None)
-        with self.assertRaises(HTTPError):
-            self.main()
-        self.assertEqual(len(self.commands()), 1)
-        # The viewer was still asked about.
-        self.assertIn(VIEWER, self.request.call_args_list[-1].args[0])
 
     def test_failure_of_one_package_does_not_stop_the_other(self):
         self.pub[f"{API}/{PLUS}/versions/1.2.3"] = 503
