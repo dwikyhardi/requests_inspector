@@ -112,8 +112,8 @@ export interface Source {
   readonly activeIds: ReadonlySet<string>;
   /** Whether it knows rules for GraphQL requests without a name. An older version ignores that condition. */
   readonly unnamedGraphQL: boolean;
-  /** How much the clock of this computer is ahead of the phone, when that is enough to matter. */
-  readonly clockOffset: number;
+  /** How much the clock of this computer is ahead of the phone, or 0 when that is too little to matter. Null until a new request tells. */
+  readonly clockOffset: number | null;
   /** How many requests went to each domain. */
   readonly hosts: ReadonlyMap<string, number>;
   readonly count: number;
@@ -344,9 +344,11 @@ export class ViewerModel {
   newCode() { this.#send({ t: 'newCode' }); }
   forgetPhone(id: string) { this.#send({ t: 'forgetPhone', phone: id }); }
   removePhone(source: Source) { this.#send({ t: 'removePhone', source: source.id }); }
-  setPause(source: Source, settings: Pause) { this.#send({ t: 'pause', source: source.id, settings }); }
   /** Gives the person more time to edit `entry`. */
   hold(entry: PausedEntry) { this.#send({ t: 'hold', key: entry.key }); }
+
+  /** Changes what `source` pauses. Returns an error, or null. */
+  async setPause(source: Source, settings: Pause) { return (await this.#ask({ t: 'pause', source: source.id, settings })).error; }
 
   /** Lets `entry` continue. Returns an error, or null. */
   async resume(entry: PausedEntry, edits: Edits = {}) { return (await this.#ask({ t: 'resume', key: entry.key, edits })).error; }
@@ -406,12 +408,16 @@ export class ViewerModel {
         this.paused = message.items.map((item) => new PausedEntry(item));
         break;
       case 'all': {
-        this.#lastId = 0;
+        const lastInList = this.entries.at(-1)?.id ?? 0;
         this.waiting = this.entries = this.shown = [];
         this.shownVersion++;
         this.operations = this.onlyCounts = new Map();
         this.sources = this.sources.map((source) => ({ ...source, hosts: new Map(), count: 0 }));
-        this.#add(message.items.map((item) => new Entry(item)));
+        const entries = message.items.map((item) => new Entry(item));
+        this.#lastId = entries.at(-1)?.id ?? 0;
+        // What waited still does.
+        if (this.isListPaused) this.waiting = entries.filter((entry) => entry.id > lastInList);
+        this.#add(this.isListPaused ? entries.filter((entry) => entry.id <= lastInList) : entries);
         // After a new connection the same request stays open.
         const same = (old: Entry | null) => old && this.entryWithId(old.id);
         this.selected = same(this.selected);
@@ -447,7 +453,9 @@ export class ViewerModel {
 
   #updateSources(items: SourceJson[]) {
     this.sources = items.map(({ activeRules, ...item }) => ({
-      ...(this.sourceWithId(item.id) ?? { rules: [], hosts: new Map(), count: 0, clockOffset: 0 }),
+      ...(this.sourceWithId(item.id) ?? { rules: [], hosts: new Map(), count: 0, clockOffset: null }),
+      // The command forgets the rules of a phone that disconnected.
+      ...(!item.isPhone && { rules: [] }),
       isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0, unnamedGraphQL: false,
       ...item,
       activeIds: new Set(activeRules),
@@ -465,23 +473,19 @@ export class ViewerModel {
    */
   #checkClocks(entries: Entry[]) {
     const tolerance = 2000;
-    const seen = new Set<string>();
     for (const entry of entries) {
       const source = this.sourceOf(entry);
       if (!source?.isPhone) continue;
       const offset = Date.now() - entry.sentAt - (entry.duration ?? 0);
-      const isFirst = source.count === 0 && !seen.has(source.id);
-      seen.add(source.id);
-      if (source.clockOffset - offset > tolerance || (isFirst && offset > tolerance)) {
-        this.#changeSource(source.id, { clockOffset: offset });
-        this.shownVersion++;
-      }
+      const known = source.clockOffset;
+      if (known !== null && known - offset <= tolerance) continue;
+      this.#changeSource(source.id, { clockOffset: Math.abs(offset) > tolerance ? offset : 0 });
+      this.shownVersion++;
     }
   }
 
   #add(entries: readonly Entry[]) {
     if (!entries.length) return;
-    this.#lastId = Math.max(this.#lastId, entries.at(-1)!.id);
     this.entries = [...this.entries, ...entries];
     const shown = entries.filter((entry) => this.#isShown(entry));
     if (shown.length) this.shown = [...this.shown, ...shown];

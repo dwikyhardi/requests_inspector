@@ -117,11 +117,12 @@ void main() {
   }
 
   Future<void> pause(Map<String, dynamic> settings) async {
-    page.send({
+    final error = await page.command({
       't': 'pause',
       'source': page.source('Phone')['id'],
       'settings': settings,
     });
+    expect(error, isNull);
     await until(
       () =>
           (page.source('Phone')['pause'] as Map)['requests'] ==
@@ -1022,6 +1023,15 @@ void main() {
         await page.command({'t': 'send', 'id': id}),
         contains('Control from computer'),
       );
+      expect(
+        await page.command({
+          't': 'pause',
+          'source': page.source('Phone')['id'],
+          'settings': {'requests': true},
+        }),
+        contains('Control from computer'),
+      );
+      expect(phone.pausesRequests, isFalse);
       expect(api.received, hasLength(1));
     });
 

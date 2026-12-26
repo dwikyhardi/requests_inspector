@@ -211,8 +211,13 @@ test('the stopper chooses what a phone pauses', async () => {
   await field(stopper, 'Method of requests').selectOption('POST');
   await field(stopper, 'Status of responses').fill('5x034');
   assert.equal(await field(stopper, 'Status of responses').inputValue(), '503');
+  // The phone turned control off in the meantime.
+  viewer.answer = () => ({ error: 'Phone A says no.' });
+  const pause = await sent(viewer, 'pause', () => button(stopper, 'Apply').click());
+  assert.deepEqual({ ...pause, command: undefined }, { t: 'pause', source: 'a', settings: { requests: true, responses: false, method: 'POST', url: 'orders', status: 503 }, command: undefined });
+  await stopper.getByText('Phone A says no.', { exact: true }).waitFor();
+  viewer.answer = () => ({ error: null });
   await button(stopper, 'Apply').click();
-  assert.deepEqual(viewer.sent.at(-1), { t: 'pause', source: 'a', settings: { requests: true, responses: false, method: 'POST', url: 'orders', status: 503 } });
   await stopper.waitFor({ state: 'hidden' });
 });
 

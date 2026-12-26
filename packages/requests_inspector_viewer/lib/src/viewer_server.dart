@@ -851,6 +851,7 @@ class ViewerServer {
         case 'pause':
           _controlled(message['source'])
               .send({'t': 'pause', 'settings': message['settings']});
+          command.answer(null);
         case 'hold':
           final (phone, paused) = _pausedFor(message);
           paused.expiresAt = DateTime.now().add(const Duration(minutes: 5));

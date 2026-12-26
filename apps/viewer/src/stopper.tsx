@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Button, Dialog, Select, show, Switch, TextField } from './controls.tsx';
+import { Button, Dialog, Select, show, showMessage, Switch, TextField } from './controls.tsx';
 import { integerOf } from './forms.ts';
 import { editableMethods, type Source } from './model.ts';
+import { useIsOpen } from './rules-dialog.tsx';
 import { model } from './store.ts';
 import './dialogs.css';
 
@@ -18,16 +19,21 @@ function Stopper({ source, onClose }: { source: Source; onClose: () => void }) {
   const [url, setUrl] = useState(pause.url ?? '');
   const [status, setStatus] = useState(`${pause.status ?? ''}`);
 
-  const apply = () => {
-    model.setPause(source, { requests, responses, method: method || null, url: url.trim(), status: integerOf(status) });
-    onClose();
+  const [error, setError] = useState<string | null>(null);
+  const isOpen = useIsOpen();
+
+  const apply = async () => {
+    const problem = await model.setPause(source, { requests, responses, method: method || null, url: url.trim(), status: integerOf(status) });
+    if (problem === null) onClose();
+    else if (isOpen.current) setError(problem);
+    else showMessage(problem);
   };
   return (
     <Dialog
       title={<>Pause and edit on <span className="value">{source.name}</span></>} width={488} className="form-dialog" onClose={onClose}
       actions={<>
         <Button kind="text" onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={apply}>Apply</Button>
+        <Button kind="primary" onClick={() => void apply()}>Apply</Button>
       </>}
     >
       <div className="dialog-form">
@@ -44,6 +50,7 @@ function Stopper({ source, onClose }: { source: Source; onClose: () => void }) {
             onText={(text) => setStatus(text.replace(/\D/g, '').slice(0, 3))}
           />
         </div>
+        {error && <p className="error">{error}</p>}
       </div>
     </Dialog>
   );

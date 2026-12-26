@@ -2,6 +2,12 @@
 
 - A name with capitals that a loaded rules file allows for a redirect can be
   unchecked.
+- The timeline corrects the wrong clock of a phone also when the page was opened
+  or reloaded after its first requests, or while the list is paused.
+- The list stays paused when the page connects again.
+- "Pause and edit" says why the phone could not do it, instead of closing.
+- The page forgets the changes of a phone that disconnected, as the command
+  does.
 
 ## 0.1.0
 
