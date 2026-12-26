@@ -158,15 +158,15 @@ Object? _encodable(dynamic value) {
 
 /// Whether the computer gets only a note in place of [part].
 bool isBinary(dynamic part) =>
-    // JSON lists are `List<dynamic>`, so this is a binary body.
-    part is List<int> && part.isNotEmpty ||
+    // Dio sends any other list of whole numbers as JSON.
+    part is Uint8List && part.isNotEmpty ||
     part is Stream ||
     part is ResponseBody;
 
 dynamic _jsonReady(dynamic part) {
   if (part is FormData) return _formDataToWire(part);
   if (!isBinary(part)) return part;
-  return part is List<int> ? '<binary data, ${part.length} bytes>' : _stream;
+  return part is Uint8List ? '<binary data, ${part.length} bytes>' : _stream;
 }
 
 const _stream = '<stream>';

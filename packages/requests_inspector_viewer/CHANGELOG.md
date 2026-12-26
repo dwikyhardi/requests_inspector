@@ -17,7 +17,8 @@
 - A file with the paired phones that is damaged or can not be read is no longer
   replaced. The command says so and goes on without it.
 - `--forget-phones` stays done when another viewer is still running, and says that
-  this one accepts the old phones until it stops.
+  this one accepts the old phones until it stops. It also says when it could not
+  forget them.
 - A letter typed in a terminal that does not use UTF-8 no longer stops the
   command.
 - On Linux without a desktop, `q` stops the command also while the browser is

@@ -169,6 +169,25 @@ void main() {
       expect(parts, endsWith('"large"'));
     });
 
+    test('only the body that a page waits for is asked for again', () async {
+      server.bodyTimeout = const Duration(milliseconds: 50);
+      expect((await send('GET', onPage('/api/requests/1'))).$1, 504);
+      server.bodyTimeout = const Duration(seconds: 20);
+      final (phone, second) = await connectPhone(token);
+      final asked = <String>[];
+      second.listen((message) {
+        if ('$message'.contains('"body"')) asked.add('$message');
+      });
+      phone.add(requestFrame(2));
+      await until(() => '$shown'.contains('id: 2'));
+      expect(asked, isEmpty);
+
+      final opened = send('GET', onPage('/api/requests/1'));
+      await until(() => asked.length == 1);
+      phone.add(requestFrame(1, t: 'body', response: '"large"'));
+      expect((await opened).$2, endsWith('"large"'));
+    });
+
     test('a body of the app before its restart is gone', () async {
       final opened = send('GET', onPage('/api/requests/1'));
       await messages.firstWhere((message) => '$message'.contains('"body"'));
@@ -780,6 +799,28 @@ void main() {
       socket.destroy();
     },
   );
+
+  test('the command says when it could not forget the phones', () async {
+    final home = Directory.systemTemp.createTempSync('viewer');
+    Process.runSync('chmod', ['000', home.path]);
+    addTearDown(() {
+      Process.runSync('chmod', ['700', home.path]);
+      home.deleteSync(recursive: true);
+    });
+    final command = await Process.start(
+      Platform.resolvedExecutable,
+      ['bin/requests_inspector_viewer.dart', '--forget-phones'],
+      environment: {'HOME': home.path, 'XDG_CONFIG_HOME': ''},
+    );
+    addTearDown(command.kill);
+    final errors = command.stderr.transform(utf8.decoder).join();
+    expect(
+      await command.stdout.transform(utf8.decoder).join(),
+      isNot(contains('forgotten')),
+    );
+    expect(await errors, contains('could not be forgotten'));
+    expect(await command.exitCode, 70);
+  }, testOn: '!windows');
 
   test('a letter that is not UTF-8 does not stop the command', () async {
     final typed = Stream.fromIterable([
