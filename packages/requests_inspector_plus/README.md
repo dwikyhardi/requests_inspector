@@ -228,6 +228,8 @@ Future<List<Post>> fetchPosts() async {
 To use `requests_inspector_plus` with [graphql_flutter](https://pub.dev/packages/graphql_flutter) library.
 you jus need to wrap your normal `HttpLink` with our `GraphQLInspectorLink` and we are done.
 
+Add `graphql_flutter` (or `graphql`) to the `pubspec.yaml` of your app. This package does not bring in `graphql_flutter`.
+
 **Example:**
 
 ```dart

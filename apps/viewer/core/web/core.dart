@@ -37,20 +37,7 @@ class _Core {
 
   String? operation(String body) => operationOf(body);
 
-  /// `{fields: [[name, value]], files: [[name, file name, bytes]]}`
-  String? form(String part) {
-    final form = formOf(part);
-    if (form == null) return null;
-    return jsonEncode({
-      'fields': [
-        for (final field in form.fields) [field.key, field.value],
-      ],
-      'files': [
-        for (final file in form.files)
-          [file.key, file.value.filename, file.value.length],
-      ],
-    });
-  }
+  String? form(String part) => formJsonOf(part);
 
   JSObject matcher(String match) => createJSInteropWrapper(
     _Matcher(RuleMatch(jsonDecode(match) as Map<String, dynamic>)),

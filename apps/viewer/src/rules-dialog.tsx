@@ -182,9 +182,6 @@ function RuleEditor({ source: first, rule, turnsOn, example, onClose }: EditorPr
         </div>
         <TextField label="Name of the GraphQL operation (optional)" value={fields.operation} onText={(operation) => change({ operation })} />
         {!fields.operation.trim() && <Check checked={fields.unnamedGraphQL} onCheck={(unnamedGraphQL) => change({ unnamedGraphQL })}>Only GraphQL requests without an operation name</Check>}
-        {!fields.operation.trim() && fields.unnamedGraphQL && !source.unnamedGraphQL && (
-          <p className="warning">The app on this phone has an older requests_inspector_plus, so there this fits all requests to the address.</p>
-        )}
         <MatchCount type={rule.type} method={fields.method} address={fields.address} operation={fields.operation} unnamedGraphQL={fields.unnamedGraphQL} source={first.id} />
         <Fields {...{ rule, fields, change, example, source: first }} />
         {error && <p className="error">{error}</p>}

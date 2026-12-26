@@ -147,16 +147,9 @@ class LiveViewer extends ChangeNotifier {
   /// Whether a page of the viewer is open, as the viewer says. Without one,
   /// nobody can answer a paused request, so it would only wait for
   /// [answerTimeout], and nobody looks at the copies, so they wait on the phone.
-  /// `null` from a viewer too old to say: it gets copies, but nothing pauses.
   /// `false` until the viewer said hello.
-  bool? _isWatched = false;
+  bool _isWatched = false;
 
-  /// Whether the viewer asks for a large body when somebody opens it, so that
-  /// it can stay on the phone until then. Older viewers do not.
-  bool _asksForBodies = false;
-
-  /// Whether the viewer reads frames packed with zlib. Older viewers do not.
-  bool _takesZlib = false;
   final _paused = <int, _Paused<Object?>>{};
   int _lastPauseId = 0;
 
@@ -203,7 +196,7 @@ class LiveViewer extends ChangeNotifier {
 
   /// Whether new requests go to the computer as they happen. Not while no page
   /// of the viewer is open there.
-  bool get isSending => isConnected && _isWatched != false;
+  bool get isSending => isConnected && _isWatched;
 
   /// Requests and responses that wait for an answer from the computer.
   int get pausedCount => _paused.length;
@@ -218,7 +211,7 @@ class LiveViewer extends ChangeNotifier {
     if (_allowsControl == value || _pairing == null) return;
     _allowsControl = value;
     _rememberControl();
-    if (!value) _endControl('control was turned off on the phone', null);
+    if (!value) _endControl(null);
     _sendState();
     notifyListeners();
   }
@@ -598,7 +591,7 @@ class LiveViewer extends ChangeNotifier {
     _isWatched = false;
     _droppedCount += _droppedSent.length;
     _droppedSent.clear();
-    _releasePaused('the connection was lost');
+    _releasePaused();
     if (_rules.isNotEmpty) {
       _rulesEnd = DateTime.now().add(ruleGracePeriod);
       _rulesTimer = Timer(ruleGracePeriod, _endRulesWhenLate);
@@ -647,7 +640,7 @@ class LiveViewer extends ChangeNotifier {
     _isWaiting = false;
     _failures = 0;
     _known.clear();
-    _endControl('the phone disconnected', reason);
+    _endControl(reason);
     _setStatus(LiveViewerStatus.off, error: reason);
   }
 
@@ -659,11 +652,11 @@ class LiveViewer extends ChangeNotifier {
   }
 
   /// The person has to allow control again.
-  void _endControl(String pausedReason, String? rulesReason) {
+  void _endControl(String? rulesReason) {
     _allowsControl = false;
     _rememberControl();
     _pauseSettings = const _PauseSettings();
-    _releasePaused(pausedReason);
+    _releasePaused();
     _endRules(rulesReason);
   }
 
@@ -703,7 +696,7 @@ class LiveViewer extends ChangeNotifier {
     'control': _allowsControl,
     'pause': _pauseSettings.toJson(),
     'rules': [for (final rule in activeRules) rule.id],
-    // This version knows `RuleMatch.unnamedGraphQL`.
+    // Viewer 0.1.0 reads this and warns about an old app without it.
     'unnamedGraphQL': true,
   });
 
@@ -772,7 +765,7 @@ class LiveViewer extends ChangeNotifier {
     try {
       // Nothing is encoded while no page is open to show it.
       while (_socket != null &&
-          _isWatched != false &&
+          _isWatched &&
           _sentInQueue < _queue.length &&
           _unacknowledgedBytes < _maxUnacknowledgedBytes) {
         final socket = _socket;
@@ -786,8 +779,7 @@ class LiveViewer extends ChangeNotifier {
               'againOf': ?_againOf[next.details],
             },
             next.details,
-            onPhone: _asksForBodies,
-            zlib: _takesZlib,
+            onPhone: true,
           );
         } catch (error) {
           // A remote problem may never hurt the app: show it as the body.
@@ -827,17 +819,13 @@ class LiveViewer extends ChangeNotifier {
     final socket = _socket;
     final details = _known[number]?.target;
     if (details == null) {
-      return _send({'t': 'body', 'number': number, 'missing': true});
+      return _send({'t': 'body', 'number': number});
     }
     Uint8List frame;
     try {
-      frame = await encodeFrame(
-        {'t': 'body', 'number': number},
-        details,
-        zlib: _takesZlib,
-      );
+      frame = await encodeFrame({'t': 'body', 'number': number}, details);
     } catch (_) {
-      return _send({'t': 'body', 'number': number, 'missing': true});
+      return _send({'t': 'body', 'number': number});
     }
     if (identical(socket, _socket)) socket?.add(frame);
   }
@@ -865,25 +853,17 @@ class LiveViewer extends ChangeNotifier {
         case 'hello':
           if (_viewerRun != null && _viewerRun != message['run']) {
             // It does not know the rules, so nobody could change them there.
-            _endControl(
-              'the viewer was restarted',
-              'The viewer on the computer was restarted.',
-            );
+            _endControl('The viewer on the computer was restarted.');
             _sendState();
           }
           _viewerRun = message['run'];
-          _asksForBodies = message['bodies'] == true;
-          _takesZlib = message['zlib'] == true;
           _onWatched(message);
         case 'watched':
           _onWatched(message);
         case 'body':
           unawaited(_onBody(message['number'] as int));
         case 'closing':
-          _endControl(
-            'the viewer was closed',
-            'The viewer on the computer was closed.',
-          );
+          _endControl('The viewer on the computer was closed.');
           _isWaiting = true;
           notifyListeners();
         case 'bye':
@@ -1038,13 +1018,11 @@ class LiveViewer extends ChangeNotifier {
         urlPattern: _pauseSettings.url,
       ).shouldStop(shown);
 
-  bool get _canPause => _socket != null && _allowsControl && _isWatched == true;
+  bool get _canPause => _socket != null && _allowsControl && _isWatched;
 
   void _onWatched(Map<String, dynamic> message) {
-    _isWatched = message.containsKey('watched')
-        ? message['watched'] == true
-        : null;
-    if (_isWatched != true) _releasePaused('the viewer page was closed');
+    _isWatched = message['watched'] == true;
+    if (!_isWatched) _releasePaused();
     notifyListeners();
     unawaited(_pump());
   }
@@ -1058,30 +1036,23 @@ class LiveViewer extends ChangeNotifier {
     required T Function(Map<String, dynamic> edits) apply,
   }) async {
     final id = ++_lastPauseId;
-    final paused = _Paused<T>(
-      apply,
-      () => _release(id, 'nobody answered in time'),
-    );
+    final paused = _Paused<T>(apply, () => _release(id));
     _paused[id] = paused..restart(answerTimeout);
     notifyListeners();
     unawaited(() async {
       try {
         final socket = _socket;
-        final frame = await encodeFrame(
-          {
-            't': 'paused',
-            'id': id,
-            'isResponse': isResponse,
-            'expiresIn': answerTimeout.inMilliseconds,
-          },
-          shown,
-          zlib: _takesZlib,
-        );
+        final frame = await encodeFrame({
+          't': 'paused',
+          'id': id,
+          'isResponse': isResponse,
+          'expiresIn': answerTimeout.inMilliseconds,
+        }, shown);
         if (_paused.containsKey(id) && identical(socket, _socket)) {
           socket?.add(frame);
         }
       } catch (_) {
-        _release(id, 'it could not be shown');
+        _release(id);
       }
     }());
     return paused.completer.future;
@@ -1104,17 +1075,17 @@ class LiveViewer extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _release(int id, String reason) {
+  void _release(int id) {
     final paused = _paused.remove(id);
     if (paused == null) return;
     paused.complete(const {});
-    _send({'t': 'resumed', 'id': id, 'reason': reason});
+    _send({'t': 'resumed', 'id': id});
     if (!_isDisposed) notifyListeners();
   }
 
-  void _releasePaused(String reason) {
+  void _releasePaused() {
     for (final id in _paused.keys.toList()) {
-      _release(id, reason);
+      _release(id);
     }
   }
 
@@ -1136,7 +1107,7 @@ class LiveViewer extends ChangeNotifier {
     _socket = null;
     socket?.close();
     _pairing = null;
-    _releasePaused('the app closed the inspector');
+    _releasePaused();
     _rulesTimer?.cancel();
     _dio.close(force: true);
     super.dispose();
@@ -1174,8 +1145,7 @@ class _Pairing {
     computerName: json['computerName'] as String,
     phoneName: json['phoneName'] as String,
     connects: json['connects'] as bool,
-    // Not in files of older versions.
-    control: json['control'] == true,
+    control: json['control'] as bool,
   );
 
   final Uri server;

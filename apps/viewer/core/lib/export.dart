@@ -115,6 +115,13 @@ FormData? formOf(String json) {
   return part is FormData ? part : null;
 }
 
+/// `{fields: [[name, value]], files: [[name, file name, bytes]]}`
+String? formJsonOf(String part) {
+  final form = formOf(part);
+  if (form == null) return null;
+  return jsonEncode((jsonDecode(encodeWire(form)) as Map)[r'$formData']);
+}
+
 /// The GraphQL document in the body of a request with one field in each line,
 /// or `null`.
 String? documentOf(String body) {

@@ -1,3 +1,8 @@
+## 2.0.0
+
+- **Breaking:** `connectivity_plus`, `graphql_flutter` and `cupertino_ui` are no longer dependencies, because the package never used them. An app that imports one of them must add it to its own `pubspec.yaml`.
+- **Breaking:** the Android permission `ACCESS_NETWORK_STATE` came from `connectivity_plus`. An app that needs it and does not get it from another package must add it to its own `AndroidManifest.xml`.
+
 ## 1.4.0
 
 - The list on the computer gets up to 8,000 characters of the query of a request, not 500, so that search and rules there see all of a usual one.

@@ -647,11 +647,6 @@ void main() {
       }
 
       await connect(viewer);
-      // A file of an older version has no `control`.
-      expect(saved().remove('control'), isFalse);
-      file.writeAsStringSync(jsonEncode(saved()..remove('control')));
-      await restart();
-      expect(viewer.allowsControl, isFalse);
 
       await allowControl(viewer);
       await pause({'requests': true});
@@ -756,53 +751,6 @@ void main() {
       expect(urls(), [for (var i = 1; i <= 9; i++) 'https://example.com/$i']);
       expect(page.source('Phone')['dropped'], 0);
     });
-
-    test(
-      'a viewer that does not say gets everything, but pauses nothing',
-      () async {
-        await connect();
-        // Like a viewer before `watched`: the same key, a hello without it.
-        final numbers = <int>[];
-        final states = <Map<String, dynamic>>[];
-        late WebSocket viewer;
-        final old = await HttpServer.bindSecure(
-          InternetAddress.loopbackIPv4,
-          0,
-          server.memory.certificate.context,
-        );
-        addTearDown(() => old.close(force: true));
-        old.listen((request) async {
-          viewer = await WebSocketTransformer.upgrade(request);
-          viewer
-            ..add(jsonEncode({'t': 'hello', 'run': 'old'}))
-            ..listen((data) {
-              if (data is String) return states.add(jsonDecode(data));
-              final number = splitFrame(data as Uint8List).$1['number'] as int;
-              numbers.add(number);
-              viewer.add(jsonEncode({'t': 'received', 'number': number}));
-            });
-        });
-        await phone.reconnect(address: '127.0.0.1:${old.port}');
-        for (var i = 1; i <= 3; i++) {
-          phone.capture(details(i));
-        }
-        await until(() => numbers.length == 3);
-        expect(numbers, [1, 2, 3]);
-        expect(phone.isSending, isTrue);
-
-        phone.allowsControl = true;
-        viewer.add(
-          jsonEncode({
-            't': 'pause',
-            'settings': {'requests': true},
-          }),
-        );
-        await until(() => states.any((state) => state['pause']['requests']));
-        expect(phone.pausesRequests, isFalse);
-        await dio.get('/not-paused');
-        await until(() => numbers.length == 4);
-      },
-    );
 
     test('the phone keeps only so many bytes', () async {
       final viewer = LiveViewer(
@@ -935,6 +883,8 @@ void main() {
       expect(page.lastStatus, HttpStatus.gone);
     });
 
+    final states = <Map<String, dynamic>>[];
+
     /// A viewer that says only [hello], and what reached it: each frame as it
     /// came, unpacked.
     Future<List<(Uint8List, Map<String, dynamic>, String)>> otherViewer(
@@ -952,7 +902,7 @@ void main() {
         viewer
           ..add(jsonEncode({'t': 'hello', 'run': 'other', ...hello}))
           ..listen((data) {
-            if (data is String) return;
+            if (data is String) return states.add(jsonDecode(data));
             final (header, parts) = splitFrame(unpackFrame(data as Uint8List));
             frames.add((data, header, utf8.decode(parts).split('\n').last));
             viewer.add(
@@ -1002,24 +952,9 @@ void main() {
       },
     );
 
-    test('go in the frame to an old viewer, and in paused frames', () async {
-      final frames = await otherViewer({'watched': true});
+    test('go in the frame of a paused request', () async {
       final body = 'x' * (100 * 1024);
-      inspector.addNewRequest(
-        RequestDetails(
-          requestMethod: RequestMethod.GET,
-          url: 'https://example.com/large',
-          responseBody: body,
-        ),
-      );
-      await until(() => frames.isNotEmpty);
-      final (bytes, header, last) = frames.single;
-      expect((header['summary'] as Map)['onPhone'], isNull);
-      expect(jsonDecode(last), body);
-      // Not packed: an old viewer can not unpack it.
-      expect(bytes.first, '{'.codeUnitAt(0));
-
-      await phone.reconnect(address: '127.0.0.1:${network.port}');
+      await connect();
       await allowControl();
       await pause({'requests': true});
       final sent = dio.post<dynamic>('/a', data: {'text': body});
@@ -1030,14 +965,23 @@ void main() {
       await sent;
     });
 
-    test('are packed with zlib for a viewer that unpacks them', () async {
-      final frames = await otherViewer({'watched': true, 'zlib': true});
-      final body = 'x' * (100 * 1024);
+    test('follow a message with the flag that viewer 0.1.0 reads', () async {
+      states.clear();
+      await otherViewer({'watched': true});
+      await until(() => states.isNotEmpty);
+      // Without it, that viewer warns about an old app.
+      expect(states.first['unnamedGraphQL'], isTrue);
+    });
+
+    test('are packed with zlib', () async {
+      final frames = await otherViewer({'watched': true});
+      final body = 'x' * (40 * 1024);
       for (final text in [body, 'small']) {
         inspector.addNewRequest(
           RequestDetails(
             requestMethod: RequestMethod.GET,
             url: 'https://example.com/${text.length}',
+            requestBody: text,
             responseBody: text,
           ),
         );
@@ -1902,7 +1846,6 @@ void main() {
 
     test('works for GraphQL requests without an operation name', () async {
       await start();
-      expect(page.source('Phone')['unnamedGraphQL'], isTrue);
       await setRules([
         fake(
           'a',

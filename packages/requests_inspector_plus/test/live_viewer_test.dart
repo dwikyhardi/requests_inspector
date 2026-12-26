@@ -13,7 +13,6 @@ import 'package:requests_inspector_plus/src/live_viewer/live_viewer_panel.dart';
 import 'package:requests_inspector_plus/src/live_viewer/pairing_code.dart';
 import 'package:requests_inspector_plus/src/live_viewer/rules.dart';
 import 'package:requests_inspector_plus/src/live_viewer/unmask.dart';
-import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 import 'package:requests_inspector_plus/src/live_viewer/wire.dart';
 
 /// The connection itself is tested in `apps/viewer/core/test`, with the real server.
@@ -390,7 +389,9 @@ void main() {
     Future<(Map<String, dynamic>, List<dynamic>)> encode(
       RequestDetails details,
     ) async {
-      final lines = utf8.decode(await encodeFrame({'t': 'x'}, details));
+      final lines = utf8.decode(
+        encodePrepared(prepareFrame({'t': 'x'}, details).$1),
+      );
       final [header, ...parts] = lines.split('\n').map(jsonDecode).toList();
       return (header['summary'] as Map<String, dynamic>, parts);
     }
