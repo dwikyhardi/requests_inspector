@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'live_viewer/captured_request.dart';
+import 'live_viewer/wire.dart';
 import 'request_details.dart';
 
 class HarGenerator {
@@ -28,14 +29,7 @@ class HarGenerator {
   /// One HAR file with all [requests], including the headers of the responses.
   String generateAll(Iterable<RequestDetails> requests) => _encode(
         pages: const [],
-        entries: [
-          for (final request in requests)
-            _entry(
-              request,
-              null,
-              responseHeaders: capturedExchanges[request]?.responseHeaders,
-            ),
-        ],
+        entries: [for (final request in requests) _entry(request, null)],
       );
 
   int _durationMs(RequestDetails request) => (request.receivedTime == null)
@@ -52,7 +46,8 @@ class HarGenerator {
     final Map<String, dynamic> har = {
       'log': {
         'version': '1.2',
-        'creator': {'name': 'requests_inspector', 'version': '5.1.1'},
+        // The version is required, but the code does not know it.
+        'creator': {'name': 'requests_inspector_plus', 'version': ''},
         'pages': pages,
         'entries': entries,
       },
@@ -61,13 +56,10 @@ class HarGenerator {
     return const JsonEncoder.withIndent('  ').convert(har);
   }
 
-  Map<String, dynamic> _entry(
-    RequestDetails request,
-    String? curlCommand, {
-    dynamic responseHeaders,
-  }) {
-    final labels = capturedExchanges[request]?.labels ?? const [];
-    final cut = capturedExchanges[request]?.cut ?? const [];
+  Map<String, dynamic> _entry(RequestDetails request, String? curlCommand) {
+    final exchange = capturedExchanges[request];
+    final labels = exchange?.labels ?? const [];
+    final cut = exchange?.cut ?? const [];
     final comment = [
       // Nobody may mistake these for real traffic.
       if (labels.isNotEmpty)
@@ -77,19 +69,20 @@ class HarGenerator {
       if (curlCommand != null && curlCommand.isNotEmpty) 'cURL: $curlCommand',
     ].join('\n');
     final durationMs = _durationMs(request);
-    final queryString = _normalizeQueryParams(request.queryParameters);
-    final postData = _buildPostData(request);
+    final sent = request.sent;
+    final queryString = _normalizeQueryParams(sent.queryParameters);
+    final postData = _buildPostData(sent);
     return {
       'startedDateTime': request.sentTime.toUtc().toIso8601String(),
       'time': durationMs,
       'request': {
         'method': request.methodName,
-        'url': _composeUrl(request.url, queryString),
+        'url': _composeUrl(sent.url, queryString),
         'httpVersion': 'HTTP/1.1',
         'cookies': [],
-        'headers': _normalizeHeadersMap(request.headers),
+        'headers': _normalizeHeadersMap(sent.headers),
         'queryString': queryString,
-        'postData': postData,
+        if (postData != null) 'postData': postData,
         'headersSize': -1,
         'bodySize': _bodySize(postData),
       },
@@ -98,7 +91,7 @@ class HarGenerator {
         'statusText': '',
         'httpVersion': 'HTTP/1.1',
         'cookies': [],
-        'headers': _normalizeHeadersMap(responseHeaders),
+        'headers': _normalizeHeadersMap(exchange?.responseHeaders),
         'content': _buildResponseContent(request.responseBody),
         'redirectURL': '',
         'headersSize': -1,
@@ -134,16 +127,19 @@ class HarGenerator {
 
   List<Map<String, dynamic>> _normalizeQueryParams(dynamic params) {
     if (params is! Map) return [];
-    final sent = encodeQuery({
-      for (final MapEntry(:key, :value) in params.entries)
-        if (value != null) key: value,
-    });
-    return [
-      for (final MapEntry(:key, :value)
-          in Uri(query: sent).queryParametersAll.entries)
-        for (final item in value) {'name': key, 'value': item},
-    ];
+    return _pairs(
+      encodeQuery({
+        for (final MapEntry(:key, :value) in params.entries)
+          if (value != null) key: value,
+      }),
+    );
   }
+
+  List<Map<String, String>> _pairs(String query) => [
+        for (final MapEntry(:key, :value)
+            in Uri(query: query).queryParametersAll.entries)
+          for (final item in value) {'name': key, 'value': item},
+      ];
 
   Map<String, dynamic>? _buildPostData(RequestDetails request) {
     final body = request.requestBody;
@@ -161,40 +157,31 @@ class HarGenerator {
       return {'mimeType': 'multipart/form-data', 'params': params};
     }
 
-    if (body is Map || body is List) {
-      return {'mimeType': 'application/json', 'text': jsonEncode(body)};
-    }
-
-    // x-www-form-urlencoded
-    final contentType = (request.headers is Map)
-        ? ((request.headers as Map)['content-type'] ??
-            (request.headers as Map)['Content-Type'] ??
-            '')
-        : '';
-    if (contentType.toString().contains('application/x-www-form-urlencoded') &&
-        body is Map) {
-      final params = body.entries
-          .map((e) => {'name': e.key.toString(), 'value': e.value.toString()})
-          .toList();
+    if (body is Map && isUrlEncoded(request.headers)) {
       return {
         'mimeType': 'application/x-www-form-urlencoded',
-        'params': params,
+        'params': _pairs(encodeForm(body)),
       };
     }
 
-    return {
-      'mimeType': _textMimeType(body.toString()),
-      'text': body.toString(),
-    };
+    if (binaryNote(body) case final note?) {
+      return {
+        'mimeType': 'application/octet-stream',
+        'text': '',
+        'comment': note,
+      };
+    }
+
+    final text = bodyText(request);
+    return {'mimeType': _textMimeType(text), 'text': text};
   }
 
   Map<String, dynamic> _buildResponseContent(dynamic responseBody) {
     if (responseBody == null) {
       return {'size': 0, 'mimeType': 'x-unknown', 'text': ''};
     }
-    final text = responseBody is Map || responseBody is List
-        ? jsonEncode(responseBody)
-        : responseBody.toString();
+    final text =
+        responseBody is String ? responseBody : encodeWire(responseBody);
     return {
       'size': utf8.encode(text).length,
       'mimeType': _textMimeType(text),
@@ -204,6 +191,9 @@ class HarGenerator {
 
   int _bodySize(Map<String, dynamic>? postData) {
     if (postData == null) return 0;
+    if (postData['comment'] case final String note) {
+      return int.parse(RegExp(r'\d+').stringMatch(note) ?? '-1');
+    }
     if (postData['text'] is String) {
       return utf8.encode(postData['text'] as String).length;
     }

@@ -29,9 +29,31 @@ String flattenGraphql(String query) {
 List<GraphqlNode> parseGraphql(String source) =>
     _Parser(_tokenize(source)).parseDocument();
 
-/// Splits [source] into `{`, `}`, and "word" tokens. Parentheses/brackets are
-/// kept glued to their preceding name (so `field(a: 1, b: 2)` is one token),
-/// while top-level whitespace and commas act as separators.
+/// The end of the text at [start], which may hold brackets and `#`. Without a
+/// closing quote, that of the line or, for `"""`, of [source]. A RegExp would
+/// overflow the stack on a text of a few MB.
+int _endOfText(String source, int start) {
+  const block = '"""';
+  if (source.startsWith(block, start)) {
+    var end = source.indexOf(block, start + 3);
+    while (end > 0 && source[end - 1] == r'\') {
+      end = source.indexOf(block, end + 3);
+    }
+    return end < 0 ? source.length : end + 3;
+  }
+  for (var i = start + 1; i < source.length; i++) {
+    final char = source[i];
+    if (char == '"') return i + 1;
+    if (char == '\n' || char == '\r') return i;
+    if (char == r'\') i++;
+  }
+  return source.length;
+}
+
+/// Splits [source] into `{`, `}`, and "word" tokens. An alias, arguments and
+/// directives are kept glued to their field (so `me: user(a: 1) @live` is one
+/// token), while top-level whitespace and commas act as separators. Comments
+/// are left out.
 List<String> _tokenize(String source) {
   final tokens = <String>[];
   final buffer = StringBuffer();
@@ -39,13 +61,31 @@ List<String> _tokenize(String source) {
 
   void flush() {
     final value = buffer.toString().trim();
-    if (value.isNotEmpty) tokens.add(value);
     buffer.clear();
+    if (value.isEmpty) return;
+    final last = tokens.lastOrNull ?? '{';
+    if (last == '{' || last == '}') {
+      tokens.add(value);
+    } else if (value.startsWith('(') || value.startsWith(':')) {
+      tokens.last = '$last$value';
+    } else if (value.startsWith('@') || last.endsWith(':')) {
+      tokens.last = '$last $value';
+    } else {
+      tokens.add(value);
+    }
   }
 
   for (var i = 0; i < source.length; i++) {
     final char = source[i];
-    if (depth == 0) {
+    if (char == '#') {
+      while (i + 1 < source.length && !'\n\r'.contains(source[i + 1])) {
+        i++;
+      }
+    } else if (char == '"') {
+      final end = _endOfText(source, i);
+      buffer.write(source.substring(i, end));
+      i = end - 1;
+    } else if (depth == 0) {
       if (char == '{' || char == '}') {
         flush();
         tokens.add(char);

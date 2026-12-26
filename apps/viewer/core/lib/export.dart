@@ -19,13 +19,16 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
   final url = summary['url'] as String;
   final sentAt = DateTime.fromMillisecondsSinceEpoch(summary['sentAt'] as int);
   final decodedHeaders = decodeExactly(headers);
-  final isForm =
-      decodedHeaders is Map &&
-      decodedHeaders.entries.any(
-        (header) =>
-            '${header.key}'.toLowerCase() == 'content-type' &&
-            '${header.value}'.contains('x-www-form-urlencoded'),
-      );
+  final sentBody = _body(body);
+  // The app added these itself, perhaps with only the document. The variables
+  // stay text, because decoding would round large numbers.
+  final document = switch (summary['viewOnly']) {
+    'manual' || 'websocket' => GraphQLHelper.jsonOfDocument(
+      sentBody,
+      variables == 'null' ? '{}' : variables,
+    ),
+    _ => null,
+  };
   final details = RequestDetails(
     // Without a name the generators make one from the address.
     requestName: name.isEmpty ? null : name,
@@ -34,10 +37,9 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
     statusCode: summary['status'] as int?,
     headers: decodedHeaders,
     queryParameters: decodeExactly(query),
-    requestBody: isForm && body.startsWith('{')
+    requestBody: isUrlEncoded(decodedHeaders) && body.startsWith('{')
         ? partFromWire(decodeExactly(body))
-        : _body(body),
-    graphqlRequestVars: jsonDecode(variables),
+        : document ?? sentBody,
     responseBody: _body(response),
     sentTime: sentAt,
     receivedTime: switch (summary['duration']) {

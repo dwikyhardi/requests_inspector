@@ -17,8 +17,6 @@ const expectedJson: Record<string, { exactly: string; formatted: string }> = JSO
 // JavaScript puts the keys of an object that are numbers first. The compiled Dart keeps the order of the
 // text; the TypeScript decodeExactly does not, and is only used to show headers.
 const numberKeysJson = '{"z":"1","10":"2","2":"3"}';
-// The variables are decoded without the exact text, and a JavaScript number has no ".0".
-const largeVariables = 'GraphQL link with large numbers in the variables';
 // Lines keeps the text of a line as it was written, so only white space between lines goes.
 const spaces = '{"c":[\r\n],"d":{ },"e":[ 1 , 2 ]}';
 
@@ -35,10 +33,7 @@ test('cURL, the address, the GraphQL document and form data are the same as in t
   for (const request of requests) {
     const [, query, body] = request.parts as [string, string, string];
     const results = { curl: curl(request), address: addressOf(request.summary.url, query), document: documentOf(body), form: formOf(body) };
-    const known = request.name === largeVariables ? ['curl'] : [];
-    for (const [key, value] of Object.entries(results)) {
-      if (!known.includes(key)) assert.deepEqual(value, expected[request.name]![key], `${request.name}: ${key}`);
-    }
+    for (const [key, value] of Object.entries(results)) assert.deepEqual(value, expected[request.name]![key], `${request.name}: ${key}`);
   }
 });
 
@@ -66,10 +61,8 @@ test('decodeExactly and the formatting of Lines are the same as in the Dart VM',
   }
 });
 
-test('differences from the Dart VM that JavaScript can not avoid', () => {
+test('decodeExactly puts keys that are numbers first, which JavaScript can not avoid', () => {
   assert.equal(JSON.stringify(decodeExactly(numberKeysJson)), '{"2":"3","10":"2","z":"1"}');
-  // The phone writes `{"id":12345678901234567000.0,"ratio":1.0}`; both lost the exact number.
-  assert.match(curl(requests.find((each) => each.name === largeVariables)!)!, /"variables":\{"id":12345678901234567000,"ratio":1\}/);
 });
 
 test('Lines keeps the white space inside a line, unlike an encoder', () => {

@@ -85,6 +85,58 @@ void main() {
       expect(masked['token'], '<redacted token>');
     });
 
+    group('in a JSON text', () {
+      test('keeps everything it does not mask as it was written', () {
+        const text =
+            '{ "id":123456789012345678901234, "a":1.0,\n "b":"\\u0041"}';
+        expect(SensitiveDataMasker().mask(text), text);
+        expect(
+          SensitiveDataMasker().mask(
+            '[{"Token" : {"a":["}",2]} , "id":123456789012345678901234}, 1.10,'
+            ' {"pin":-1.5e3}, {"pass":"a\\"}"}]',
+          ),
+          '[{"Token" : "***" , "id":123456789012345678901234}, 1.10,'
+          ' {"pin":"***"}, {"pass":"***"}]',
+        );
+      });
+
+      test('finds every secret, however it is written', () {
+        for (final (text, masked) in [
+          ('{"token":"real","token":"***"}', '{"token":"***","token":"***"}'),
+          ('{"a":{"token":"real"},"a":1}', '{"a":{"token":"***"},"a":1}'),
+          (r'{"\u0074oken":"real"}', r'{"\u0074oken":"***"}'),
+          ('{"user[pin]":"real"}', '{"user[pin]":"***"}'),
+          (
+            r'{"a":"{\"token\":\"real\",\"n\":1.0}"}',
+            r'{"a":"{\"token\":\"***\",\"n\":1.0}"}',
+          ),
+          (r'["[{\"pin\":1}]"]', r'["[{\"pin\":\"***\"}]"]'),
+          ('{"token":[],"b":"token"}', '{"token":"***","b":"token"}'),
+        ]) {
+          expect(SensitiveDataMasker().mask(text), masked);
+        }
+      });
+
+      test('gives a custom builder the decoded value', () {
+        final values = <dynamic>[];
+        final masker = SensitiveDataMasker(
+          maskedKeys: {'pin'},
+          maskValueBuilder: (_, value) {
+            values.add(value);
+            return {'was': value};
+          },
+        );
+        expect(
+          masker.mask('{"pin":12,"x":{"pin":["a"]}}'),
+          '{"pin":{"was":12},"x":{"pin":{"was":["a"]}}}',
+        );
+        expect(values, [
+          12,
+          ['a'],
+        ]);
+      });
+    });
+
     test('masks a copy of FormData and leaves the original alone', () {
       final masker = SensitiveDataMasker(maskedKeys: {'token', 'password'});
       final formData = FormData.fromMap({

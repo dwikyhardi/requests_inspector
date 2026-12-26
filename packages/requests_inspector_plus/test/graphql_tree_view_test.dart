@@ -94,6 +94,73 @@ query Node {
       expect(lines, contains('id'));
     });
 
+    test('leaves comments out', () {
+      expect(
+        flattenGraphql(
+          'query { # returns {x}\n user( # one ) "\n id: 1) { id # } the "id\n } }',
+        ).split('\n').map((line) => line.trim()),
+        ['query {', 'user(', 'id: 1) {', 'id', '}', '}'],
+      );
+    });
+
+    test('keeps an alias, arguments and directives with their field', () {
+      expect(
+        flattenGraphql(r'''
+query Q @live {
+  me: user (id: 1) @include(if: $x) { id }
+  old : name @skip(if: $x)
+  ... on User @include(if: $x) { a }
+  ... @include(if: $x) { b }
+  ...F @defer
+  c
+}''').split('\n'),
+        [
+          'query Q @live {',
+          r'me: user(id: 1) @include(if: $x) {',
+          'id',
+          '}',
+          r'old: name @skip(if: $x)',
+          r'... on User @include(if: $x) {',
+          'a',
+          '}',
+          r'... @include(if: $x) {',
+          'b',
+          '}',
+          '...F @defer',
+          'c',
+          '}',
+        ],
+      );
+    });
+
+    test('reads a long text, and a text without an end', () {
+      final long = 'a' * 5000000;
+      for (final text in ['"$long"', '"""$long"""']) {
+        expect(flattenGraphql('{ s(q: $text) }'), '{\ns(q: $text)\n}');
+      }
+      final watch = Stopwatch()..start();
+      final open = r'a\"' * 50000;
+      expect(flattenGraphql('{ s(q: "$open'), '{\ns(q: "$open\n}');
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
+    test('ignores brackets and # in the texts of arguments', () {
+      for (final text in [
+        '"a) b"',
+        '"a(b"',
+        r'"\") #"',
+        '""" a) "b" ( """',
+        r'"""\""") """',
+        '""',
+      ]) {
+        expect(
+          flattenGraphql('query { s(q: $text) { id } other { id } }')
+              .split('\n'),
+          ['query {', 's(q: $text) {', 'id', '}', 'other {', 'id', '}', '}'],
+        );
+      }
+    });
+
     test('returns empty string for an empty document', () {
       expect(flattenGraphql(''), '');
     });

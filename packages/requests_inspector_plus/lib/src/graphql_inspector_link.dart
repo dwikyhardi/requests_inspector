@@ -43,7 +43,6 @@ class GraphQLInspectorLink extends Link {
     Request request,
     NextLink? forward,
   ) async* {
-    // Used when the link throws before any response is emitted.
     final requestHandlerStartedAt = DateTime.now();
     final rules = InspectorController().liveViewer.activeRules;
     final matched =
@@ -54,15 +53,10 @@ class GraphQLInspectorLink extends Link {
       await for (final response in matched == null || matched.isEmpty
           ? link.request(request, forward)
           : _requestWithRules(matched, link, request, forward)) {
-        // Per-event timestamp: when this response arrived on the stream.
-        final responseReceivedAt = DateTime.now();
-
         _logHttpExchange(
           request: request,
           link: link,
-          // What a rule did is only clear from the time the app waited.
-          sentTime:
-              labels.isEmpty ? responseReceivedAt : requestHandlerStartedAt,
+          sentTime: requestHandlerStartedAt,
           labels: labels,
           statusCode:
               response.context.entry<HttpLinkResponseContext>()?.statusCode ??
@@ -184,8 +178,6 @@ class GraphQLInspectorLink extends Link {
   void _logHttpExchange({
     required Request request,
     required HttpLink link,
-
-    /// Start time shown in the inspector (stream arrival or handler start).
     required DateTime sentTime,
     required List<String> labels,
     required int statusCode,

@@ -42,6 +42,17 @@
 - A WebSocket message can be shared.
 - One more shake no longer opens the inspector again after you closed it, and a phone without the sensor reports no error.
 - The status filter of the response Stopper takes only digits. Before, other text turned the filter off and stopped everything.
+- Only a body that starts like a GraphQL document counts as GraphQL. Before, a search such as `{"query": "shoes", "page": 2}` was shown without its other fields, and the cURL command of `query=shoes&page=1` sent another body. A field that is called `query` or `subscription` no longer gives the request its name.
+- The tree of a GraphQL document leaves comments out, keeps an alias and directives on the line of their field, and reads texts with brackets in the arguments.
+- cURL and HAR hold what was sent:
+  - A `GraphQLInspectorLink` request has its own headers, with the masked values hidden, and its variables. Before, it had the headers of the response, and the HAR file only the document. Without a `masker`, a cURL or HAR you share holds its `authorization` and `cookie` in clear, as for a Dio request.
+  - A GraphQL document that Dio sent as plain text stays plain text. Only one that was added with `addNewRequest` gets the JSON a server needs.
+  - Form fields with lists, nested maps or `null` are written as Dio sends them, with any spelling of `Content-Type`. Dio's default for lists is used, also when the request has another `listFormat`. The HAR file has them as form fields, not as JSON.
+  - The cURL command names a file such as `3-bytes-body.bin` for a body of bytes, and `body.bin` for a stream. Put the body there first. The HAR file has only a comment for them. Before, bytes were a list of numbers in both.
+  - The cURL command leaves out `Content-Length` in any spelling and headers that are `null`, and sends empty headers.
+  - The HAR file of one request has the headers of the response, no `postData` without a body, and the name of this package. It no longer fails on values such as dates.
+- A `GraphQLInspectorLink` request shows how long it took, no longer 0 ms.
+- `SensitiveDataMasker` replaces only the masked values in a text that holds JSON. Long numbers and the format of the rest stay as they were.
 
 ## 1.2.0
 

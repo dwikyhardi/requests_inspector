@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'graphql_document.dart';
+
 /// Holds the GraphQL query/mutation and its operation name extracted from a
 /// request body.
 class GraphQLRequestInfo {
@@ -19,12 +21,30 @@ class GraphQLRequestInfo {
 /// Detects and extracts GraphQL information from various request body shapes:
 /// - A [FormData] holding an `operations` field (multipart GraphQL, e.g. file
 ///   uploads following the GraphQL multipart request spec).
-/// - A [Map] body containing a `query` (and optionally `operationName`) entry.
-/// - A [String] body that is either a JSON object with a `query` entry or a
-///   raw GraphQL query/mutation/subscription document.
+/// - A [Map] body with a document as its `query` (and optionally an
+///   `operationName`).
+/// - A [String] body that is either such a [Map] as JSON or a raw GraphQL
+///   query/mutation/subscription document.
+///
+/// Other APIs have a `query` too, such as `{"query": "shoes"}`, so its text has to
+/// start like a document.
 class GraphQLHelper {
-  static final RegExp _operationNameRegExp =
-      RegExp(r'(query|mutation|subscription)\s+([A-Za-z0-9_]+)');
+  static final RegExp _operationName =
+      RegExp(r'^(?:query|mutation|subscription)\s+([_A-Za-z]\w*)');
+
+  /// White space, commas and comments.
+  static const _ignored = r'(?:[\s,\uFEFF]|#[^\n\r]*(?:[\n\r]|$))*';
+
+  /// The start of a document: `query Name {`, `query ($id`, `query @live … {`,
+  /// `fragment F on T` or `{ field`.
+  static final RegExp _document = RegExp(
+    '^$_ignored(?:'
+    '(?:query|mutation|subscription)'
+    '(?:[\\s,]$_ignored[_A-Za-z]\\w*)?$_ignored'
+    '(?:\\{|\\($_ignored\\\$|@[\\s\\S]*\\{)'
+    '|fragment\\s+\\w+\\s+on\\s+\\w'
+    '|\\{$_ignored(?:\\.\\.\\.|[_A-Za-z]))',
+  );
 
   /// Returns the GraphQL info contained in [requestBody], or `null` when the
   /// body does not represent a GraphQL operation.
@@ -47,6 +67,16 @@ class GraphQLHelper {
   /// Convenience accessor for the GraphQL query/mutation document.
   static String? extractQuery(dynamic requestBody) => parse(requestBody)?.query;
 
+  /// The JSON a server needs for a [body] that is only a document, or `null` for
+  /// any other body. [variables] is JSON.
+  static String? jsonOfDocument(dynamic body, String variables) {
+    if (body is! String || body.trimLeft().startsWith('{')) return null;
+    final graphql = parse(body);
+    if (graphql == null) return null;
+    return '{"operationName":${jsonEncode(graphql.operationName)},'
+        '"variables":$variables,"query":${jsonEncode(graphql.query)}}';
+  }
+
   static GraphQLRequestInfo? _parseFromFormData(FormData formData) {
     for (final field in formData.fields) {
       if (field.key == 'operations') {
@@ -57,16 +87,12 @@ class GraphQLHelper {
   }
 
   static GraphQLRequestInfo? _parseFromString(String value) {
-    final trimmed = value.trimLeft();
-    if (trimmed.startsWith('{')) {
-      final fromJson = _parseFromJsonString(value);
-      if (fromJson != null) return fromJson;
-    }
+    if (value.trimLeft().startsWith('{')) return _parseFromJsonString(value);
 
     // A query may arrive as a JSON-encoded string literal (wrapped in quotes
     // with escaped newlines), e.g. `"query CurrentSession {\n ... }"`.
     final unquoted = _decodeIfJsonString(value);
-    if (_looksLikeGraphQLQuery(unquoted.trimLeft())) {
+    if (_document.hasMatch(unquoted)) {
       return GraphQLRequestInfo(
         query: unquoted,
         operationName: _operationNameFromQuery(unquoted),
@@ -86,12 +112,12 @@ class GraphQLHelper {
 
   static GraphQLRequestInfo? _parseFromMap(Map map) {
     final rawQuery = map['query'];
-    if (rawQuery is! String || rawQuery.isEmpty) return null;
+    if (rawQuery is! String) return null;
 
     // Guard against a query that was double-encoded as a JSON string literal
     // (carrying surrounding quotes and escaped newlines).
     final query = _decodeIfJsonString(rawQuery);
-    if (query.isEmpty) return null;
+    if (!_document.hasMatch(query)) return null;
 
     final operationName = map['operationName'];
     return GraphQLRequestInfo(
@@ -119,12 +145,12 @@ class GraphQLHelper {
     return value;
   }
 
-  static bool _looksLikeGraphQLQuery(String value) =>
-      value.startsWith('query') ||
-      value.startsWith('mutation') ||
-      value.startsWith('subscription') ||
-      value.startsWith('fragment');
-
-  static String? _operationNameFromQuery(String query) =>
-      _operationNameRegExp.firstMatch(query)?.group(2);
+  /// Only from the definitions, because a field can be called `query` too.
+  static String? _operationNameFromQuery(String query) {
+    for (final definition in parseGraphql(query)) {
+      final match = _operationName.firstMatch(definition.header);
+      if (match != null) return match[1];
+    }
+    return null;
+  }
 }
