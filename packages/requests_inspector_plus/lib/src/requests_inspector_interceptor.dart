@@ -93,9 +93,27 @@ class RequestsInspectorInterceptor extends Interceptor {
   ) async {
     if (slowDown(response) case final wait?) await wait;
     final receivedTime = DateTime.now();
-    await _letEdit(response);
-    _recordResponse(response, receivedTime);
+    await _guard(() async {
+      await _letEdit(response);
+      _recordResponse(response, receivedTime);
+    });
     super.onResponse(response, handler);
+  }
+
+  /// Reports an error of [work], such as one of the masker. The app gets its
+  /// answer all the same: before 5.10.0, Dio waits for ever after such an error.
+  Future<void> _guard(Future<void> Function() work) async {
+    try {
+      await work();
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'requests_inspector_plus',
+        ),
+      );
+    }
   }
 
   /// Lets the person on the computer or on the phone change [response].
@@ -136,35 +154,39 @@ class RequestsInspectorInterceptor extends Interceptor {
     final receivedTime = DateTime.now();
 
     final response = err.response;
-    // Only what Dio made an error of. An error that the app made of a good
-    // response was already shown by [onResponse].
-    if (response != null &&
-        err.type == DioExceptionType.badResponse &&
-        !_isFine(response)) {
-      final statusCode = response.statusCode;
-      await _letEdit(response);
-      if (_isFine(response)) {
-        _recordResponse(response, receivedTime);
-        return handler.resolve(response);
+    var isFine = false;
+    await _guard(() async {
+      // Only what Dio made an error of. An error that the app made of a good
+      // response was already shown by [onResponse].
+      if (response != null &&
+          err.type == DioExceptionType.badResponse &&
+          !_isFine(response)) {
+        final statusCode = response.statusCode;
+        await _letEdit(response);
+        isFine = _isFine(response);
+        if (isFine) return _recordResponse(response, receivedTime);
+        // A copy would lose the class of an error of the app.
+        if (response.statusCode != statusCode &&
+            err.runtimeType == DioException) {
+          err = err.copyWith(
+            message: DioException.badResponse(
+              statusCode: response.statusCode ?? 0,
+              requestOptions: err.requestOptions,
+              response: response,
+            ).message,
+          );
+        }
       }
-      if (response.statusCode != statusCode) {
-        err = err.copyWith(
-          message: DioException.badResponse(
-            statusCode: response.statusCode ?? 0,
-            requestOptions: err.requestOptions,
-            response: response,
-          ).message,
-        );
-      }
-    }
 
-    _record(
-      options: err.requestOptions,
-      statusCode: response?.statusCode ?? 0,
-      responseHeaders: response?.headers.map,
-      responseBody: response?.data ?? err.message,
-      receivedTime: receivedTime,
-    );
+      _record(
+        options: err.requestOptions,
+        statusCode: response?.statusCode ?? 0,
+        responseHeaders: response?.headers.map,
+        responseBody: response?.data ?? err.message,
+        receivedTime: receivedTime,
+      );
+    });
+    if (isFine) return handler.resolve(response!);
     super.onError(err, handler);
   }
 
