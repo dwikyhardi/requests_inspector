@@ -372,6 +372,13 @@ void main() {
       final text = textToEdit(body).replaceFirst('[', '["new",');
       final list = readEditedBody(body, text)['list'] as List;
       expect(list, ['new', date, same(file)]);
+
+      // The text of two files is the same, so nobody can say which is which.
+      final files = {
+        'list': [file, MultipartFile.fromBytes([2])],
+      };
+      final edited = textToEdit(files).replaceFirst('[', '["new",');
+      expect(readEditedBody(files, edited)['list'], everyElement(isA<String>()));
     });
 
     testWidgets('does not offer to edit bytes', (tester) async {
