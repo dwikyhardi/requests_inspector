@@ -1,4 +1,5 @@
 import { confirmSave } from './ask.tsx';
+import { NotThere } from './backend.ts';
 import { showMessage } from './controls.tsx';
 import { copyableOf, curlOf } from './dart.ts';
 import type { HarJob, HarProgress } from './har-worker.ts';
@@ -18,6 +19,10 @@ export async function copyText(text: string, what: string) {
 
 /** Copies `entry` as a command for the terminal. */
 export async function copyAsCurl(entry: Entry) {
+  // A command that sends something else would be worse than none.
+  if (entry.isUrlCut || entry.cut.some((part) => part !== 'responseBody' && part !== 'responseHeaders')) {
+    return showMessage('Not copied: this request is too large, so only its first part is here.');
+  }
   let command: string;
   try {
     command = curlOf(entry.json, (await model.loadParts(entry)).join('\n'));
@@ -40,7 +45,12 @@ export async function saveHar(entries: readonly Entry[], what: string, name: str
   try {
     const { file, missing } = await makeHar({ entries: entries.map((entry) => entry.json), urls: entries.map((entry) => model.partsUrl(entry)) }, onProgress);
     model.saveFile(name, file);
-    if (missing) showMessage(`${bodiesGone(missing)} The file says so in their place.`);
+    const cut = entries.filter((entry) => entry.isUrlCut || entry.cut.length).length;
+    const problems = [
+      missing && `${bodiesGone(missing)} The file says so in their place.`,
+      cut && `${cut === 1 ? '1 request is' : `${cut} requests are`} too large to be here completely. The file says so in a comment.`,
+    ].filter(Boolean);
+    if (problems.length) showMessage(problems.join(' '));
   } catch {
     showMessage('The HAR file could not be made.');
   }
@@ -51,13 +61,17 @@ const bodiesGone = (count: number) => `${count === 1 ? '1 large body' : `${count
 
 /** Asks, gets the large bodies the phones kept, and then saves everything as a session. `onProgress` gets how many are read. */
 export async function saveSession(onProgress: (done: number, count: number) => void) {
-  if (!(await confirmSave(`all ${model.entries.length} requests, also the ones the list does not show,`))) return;
+  const all = model.entries.length;
+  if (!(await confirmSave(all === 1 ? 'the only request' : `all ${all} requests, also the ones the list does not show,`))) return;
   // The viewer keeps what it got, so the file has it.
   const kept = model.entries.filter((entry) => entry.onPhone.length);
   let missing = 0;
   for (let i = 0; i < kept.length; i += atOnce) {
     onProgress(i, kept.length);
-    await Promise.all(kept.slice(i, i + atOnce).map((entry) => model.loadParts(entry).catch(() => void missing++)));
+    await Promise.all(kept.slice(i, i + atOnce).map((entry) => model.loadParts(entry).catch((error) => {
+      // One that was removed in the meantime is not in the file.
+      if (!(error instanceof NotThere)) missing++;
+    })));
   }
   model.saveSession();
   if (missing) showMessage(`${bodiesGone(missing)} The file marks them as not available.`);

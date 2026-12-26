@@ -82,7 +82,7 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
     'summary': {
       'method': details.methodName,
       'url': _short(details.url, 8000),
-      'query': _short(captured?.maskedQuery ?? '', 500),
+      'query': _short(captured?.maskedQuery ?? '', 8000),
       'name': _short(_nameFromApp(details), 200),
       'operation': _operation(details),
       'status': details.statusCode,

@@ -49,6 +49,11 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
     CapturedRequest(method: method, url: url),
     responseHeaders: decodeExactly(responseHeaders),
     labels: (summary['labels'] as List).cast(),
+    cut: [
+      // The phone shortens a very long address.
+      if (url.length > 8000 && url.endsWith('…')) 'url',
+      ...?(summary['cut'] as List?)?.cast<String>(),
+    ],
   );
   return details;
 }
@@ -112,3 +117,7 @@ String? documentOf(String body) {
   final query = GraphQLHelper.extractQuery(jsonDecode(body));
   return query == null ? null : flattenGraphql(query);
 }
+
+/// The name of the GraphQL operation in the body of a request, or `null`.
+String? operationOf(String body) =>
+    GraphQLHelper.parse(formOf(body) ?? jsonDecode(body))?.operationName;

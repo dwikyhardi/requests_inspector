@@ -66,6 +66,11 @@ export class Entry {
   /** The request this one repeats. */
   get againOf() { return this.json.againOf ?? null; }
 
+  // The phone ends what it shortened for the list with "…".
+  get isUrlCut() { return isCut(this.url, 8000); }
+  get isQueryCut() { return isCut(this.query, 500); }
+  get isOperationCut() { return isCut(this.operation ?? '', 200); }
+
   #place: { host: string; path: string } | undefined;
   #title: string | undefined;
   #area: string | undefined;
@@ -81,6 +86,8 @@ export class Entry {
   get result() { return (this.#result ??= resultOf(this)); }
   get searchText() { return (this.#searchText ??= `${this.url}?${this.query}\n${this.title}\n${this.operation ?? ''}`.toLowerCase()); }
 }
+
+const isCut = (text: string, length: number) => text.length > length && text.endsWith('…');
 
 function placeOf(url: string) {
   const parsed = urlOf(url);
@@ -208,6 +215,9 @@ export class ViewerModel {
   /** How many requests each GraphQL operation has. */
   operations: ReadonlyMap<string, number> = new Map();
   onlyCounts: ReadonlyMap<Only, number> = new Map();
+
+  /** The ids of the requests that are being sent again. */
+  sending: ReadonlySet<number> = new Set();
 
   isListPaused = false;
   /** New requests are kept aside while the list is paused. */
@@ -354,7 +364,14 @@ export class ViewerModel {
   async resume(entry: PausedEntry, edits: Edits = {}) { return (await this.#ask({ t: 'resume', key: entry.key, edits })).error; }
 
   /** Sends `entry` again from its phone. Returns an error, or null. */
-  async sendAgain(entry: Entry, edits: Edits = {}) { return (await this.#ask({ t: 'send', id: entry.id, edits })).error; }
+  async sendAgain(entry: Entry, edits: Edits = {}) {
+    this.sending = new Set([...this.sending, entry.id]);
+    this.#notify();
+    const { error } = await this.#ask({ t: 'send', id: entry.id, edits });
+    this.sending = without(this.sending, entry.id);
+    this.#notify();
+    return error;
+  }
 
   /** Gives `source` these rules, of which the ones in `active` are on. Returns an error, or null. */
   async setRules(source: Source, rules: readonly Rule[], active: ReadonlySet<string>) {

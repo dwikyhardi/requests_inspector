@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { NotThere } from './backend.ts';
 import { Button, showMessage, textScale, useEverySecond } from './controls.tsx';
 import { showEditor } from './editor.tsx';
 import { formatTook, timeUntil } from './format.ts';
@@ -146,8 +147,8 @@ function PausedRow({ entry }: { entry: PausedEntry }) {
     let parts: string[];
     try {
       parts = await model.loadParts(entry);
-    } catch {
-      return showMessage('This request already continued.');
+    } catch (error) {
+      return showMessage(error instanceof NotThere ? 'This request already continued.' : 'The viewer did not answer.');
     }
     await showEditor(entry, parts);
   };

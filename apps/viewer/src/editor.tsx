@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { confirmSendAgain } from './ask.tsx';
-import { Button, Dialog, Select, show, TextArea, TextField, useEverySecond } from './controls.tsx';
+import { Button, Dialog, Select, show, showMessage, TextArea, TextField, useEverySecond } from './controls.tsx';
 import { addressOf } from './dart.ts';
 import { timeUntil } from './format.ts';
 import { editorParts, editsOf, oneLine } from './forms.ts';
@@ -50,7 +50,7 @@ function Editor({ entry, parts, onClose }: { entry: Entry; parts: string[]; onCl
     }
     setIsSending(true);
     const problem = await answer;
-    if (!isOpen.current) return;
+    if (!isOpen.current) return void (problem && showMessage(problem));
     if (problem === null) return onClose();
     setIsSending(false);
     setError(problem);
@@ -74,7 +74,8 @@ function Editor({ entry, parts, onClose }: { entry: Entry; parts: string[]; onCl
           : (
             <div className="field-pair">
               <Select label="Method" value={method} options={[...new Set([...editableMethods, entry.method])].map((method) => [method, method] as const)} onText={setMethod} />
-              <TextArea label="Address without query parameters" className="mono address-area" value={url} onText={(text) => setUrl(oneLine(text))} />
+              <TextArea label="Address without query parameters" className="mono address-area" value={url} disabled={entry.isUrlCut}
+                help={entry.isUrlCut ? 'Too long to edit here. It is sent unchanged.' : undefined} onText={(text) => setUrl(oneLine(text))} />
             </div>
           )}
         {fields.map((part, at) => part.note
