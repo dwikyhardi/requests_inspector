@@ -1343,6 +1343,35 @@ void main() {
       );
     });
 
+    test('a response that is an error can be changed', () async {
+      await start({'responses': true, 'status': 404});
+      api.redirects['/missing'] = (404, '/');
+      for (final (status, isFine) in [(200, true), (500, false)]) {
+        final answer = dio
+            .get('/missing', options: Options(responseType: ResponseType.plain))
+            .then<Object>((e) => e, onError: (Object e) => e);
+        await until(() => page.paused.isNotEmpty);
+        expect(
+          await page.command({
+            't': 'resume',
+            'key': page.paused.single['key'],
+            'edits': {'statusCode': '$status'},
+          }),
+          isNull,
+        );
+        final result = await answer;
+        expect(result, isFine ? isA<Response>() : isA<DioException>());
+        final response =
+            result is DioException ? result.response! : result as Response;
+        expect(response.statusCode, status);
+        await until(() => page.paused.isEmpty);
+      }
+      expect(
+        InspectorController().requestsList.map((e) => e.statusCode),
+        [500, 200],
+      );
+    });
+
     test('headers sent back as they were shown stay', () async {
       await start({'responses': true});
       final answer = dio.get('/users');

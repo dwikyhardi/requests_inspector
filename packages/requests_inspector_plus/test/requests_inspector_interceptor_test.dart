@@ -14,6 +14,7 @@ import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 class _Network implements HttpClientAdapter {
   final sent = <RequestOptions>[];
   final bodies = <String>[];
+  int status = 200;
 
   @override
   Future<ResponseBody> fetch(
@@ -27,7 +28,7 @@ class _Network implements HttpClientAdapter {
         utf8.decode([await for (final part in requestStream) ...part]),
       );
     }
-    return ResponseBody.fromString('{}', 200);
+    return ResponseBody.fromString('{}', status);
   }
 
   @override
@@ -48,12 +49,12 @@ void main() {
     dio = Dio(BaseOptions(baseUrl: 'https://one.example/api'))
       ..httpClientAdapter = network
       ..interceptors.add(RequestsInspectorInterceptor());
-    final controller = InspectorController(
+    InspectorController(
       enabled: true,
       showInspectorOn: ShowInspectorOn.None,
       onStoppingRequest: (shown) async => edit(shown),
-    )..requestStopperEnabled = true;
-    addTearDown(controller.dispose);
+    ).requestStopperEnabled = true;
+    addTearDown(() => InspectorController().dispose());
   });
 
   String address() => Uri.decodeFull('${network.sent.single.uri}');
@@ -152,6 +153,85 @@ void main() {
       expect(network.bodies, ['{"a":1}', 'bytes']);
       expect(network.sent.first.contentType, Headers.jsonContentType);
       expect(network.sent.last.contentType, isNull);
+    });
+  });
+
+  group('the Stopper of responses', () {
+    late List<int> stopped;
+    late ResponseDetails? Function(ResponseDetails shown) editResponse;
+
+    setUp(() {
+      InspectorController().dispose();
+      stopped = [];
+      InspectorController(
+        enabled: true,
+        showInspectorOn: ShowInspectorOn.None,
+        onStoppingResponse: (shown) async {
+          stopped.add(shown.statusCode);
+          return editResponse(shown);
+        },
+      ).responseStopperEnabled = true;
+      network.status = 404;
+    });
+
+    test('stops an error and gives the app an answer that is fine', () async {
+      editResponse =
+          (shown) => shown.copyWith(statusCode: 200, responseBody: {'a': 1});
+      final response = await dio.get('/posts');
+      expect(response.statusCode, 200);
+      expect(response.data, {'a': 1});
+      expect(stopped, [404]);
+      expect(logged().statusCode, 200);
+      expect(logged().responseBody, {'a': 1});
+    });
+
+    test('gives the app the error with what was edited', () async {
+      editResponse =
+          (shown) => shown.copyWith(statusCode: 500, responseBody: {'a': 1});
+      await expectLater(
+        dio.get('/posts'),
+        throwsA(
+          isA<DioException>()
+              .having((e) => e.type, 'type', DioExceptionType.badResponse)
+              .having((e) => e.message, 'message', contains('500'))
+              .having((e) => e.response!.statusCode, 'status', 500)
+              .having((e) => e.response!.data, 'body', {'a': 1}),
+        ),
+      );
+      expect(stopped, [404]);
+      expect(logged().statusCode, 500);
+    });
+
+    test('leaves the error as it was when nothing was edited', () async {
+      editResponse = (_) => null;
+      await expectLater(
+        dio.get('/posts'),
+        throwsA(
+          isA<DioException>()
+              .having((e) => e.response!.statusCode, 'status', 404),
+        ),
+      );
+      expect(stopped, [404]);
+      expect(logged().statusCode, 404);
+    });
+
+    test('leaves an error that the app made of a good answer', () async {
+      network.status = 200;
+      editResponse = (shown) => shown;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onResponse: (response, handler) => handler.reject(
+            DioException.badResponse(
+              statusCode: 200,
+              requestOptions: response.requestOptions,
+              response: response,
+            ),
+            true,
+          ),
+        ),
+      );
+      await expectLater(dio.get('/posts'), throwsA(isA<DioException>()));
+      expect(stopped, [200]);
     });
   });
 
