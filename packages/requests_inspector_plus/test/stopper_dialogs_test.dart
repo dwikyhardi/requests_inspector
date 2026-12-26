@@ -375,10 +375,16 @@ void main() {
 
       // The text of two files is the same, so nobody can say which is which.
       final files = {
-        'list': [file, MultipartFile.fromBytes([2])],
+        'list': [
+          file,
+          MultipartFile.fromBytes([2]),
+        ],
       };
       final edited = textToEdit(files).replaceFirst('[', '["new",');
-      expect(readEditedBody(files, edited)['list'], everyElement(isA<String>()));
+      expect(
+        readEditedBody(files, edited)['list'],
+        everyElement(isA<String>()),
+      );
     });
 
     testWidgets('does not offer to edit bytes', (tester) async {
