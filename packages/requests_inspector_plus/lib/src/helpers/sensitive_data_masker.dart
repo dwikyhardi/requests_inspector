@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show FormData;
+
+import 'masked_names.dart';
+
 /// Signature for a custom masking callback.
 ///
 /// Receives the matched [key] and its original [value] and returns the value
@@ -22,7 +26,11 @@ typedef MaskValueBuilder = dynamic Function(String key, dynamic value);
 /// (e.g. a stringified request body, or a stringified `metadata` blob), it is
 /// decoded, masked recursively and re-encoded so nested secrets are covered.
 ///
-/// `FormData` and other unknown types are left untouched.
+/// The parts of a nested name count too: with `password` in [maskedKeys], the
+/// form field or query parameter `user[password]` is masked.
+///
+/// Of [FormData] it makes a masked copy, and an object with `toJson` becomes its
+/// masked JSON. Bytes, streams and other unknown types are left untouched.
 class SensitiveDataMasker {
   SensitiveDataMasker({
     Set<String>? maskedKeys,
@@ -36,6 +44,7 @@ class SensitiveDataMasker {
   /// A reasonable default set of sensitive key names to mask out of the box.
   static const Set<String> defaultMaskedKeys = {
     'authorization',
+    'proxy-authorization',
     'auth',
     'token',
     'access_token',
@@ -79,9 +88,12 @@ class SensitiveDataMasker {
   }
 
   dynamic _maskValue(String? key, dynamic value) {
-    if (key != null && maskedKeys.contains(key.toLowerCase())) {
+    if (key != null && isMaskedName(maskedKeys, key)) {
       return _maskValueBuilder?.call(key, value) ?? placeholder;
     }
+
+    value = jsonOf(value);
+    if (value is FormData) return _maskForm(value);
 
     if (value is Map) {
       return value.map(
@@ -89,7 +101,9 @@ class SensitiveDataMasker {
       );
     }
 
-    if (value is List) {
+    if (value is List<int>) return value;
+
+    if (value is Iterable) {
       // List items are not addressed by the parent key, so mask each element
       // on its own merits (a matched parent key would already have replaced the
       // whole list above).
@@ -104,6 +118,26 @@ class SensitiveDataMasker {
     }
 
     return value;
+  }
+
+  /// Shares the files with [data]. Nobody reads them from the copy.
+  FormData _maskForm(FormData data) {
+    final masked = FormData();
+    for (final field in data.fields) {
+      masked.fields.add(
+        MapEntry(field.key, '${_maskValue(field.key, field.value)}'),
+      );
+    }
+    for (final file in data.files) {
+      if (isMaskedName(maskedKeys, file.key)) {
+        masked.fields.add(
+          MapEntry(file.key, '${_maskValue(file.key, file.value.filename)}'),
+        );
+      } else {
+        masked.files.add(file);
+      }
+    }
+    return masked;
   }
 
   static dynamic _tryDecodeJson(String value) {

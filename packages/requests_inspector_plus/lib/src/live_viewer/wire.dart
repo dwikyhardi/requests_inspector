@@ -58,7 +58,7 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
     sent.graphqlRequestVars,
     exchange?.responseHeaders,
     sent.responseBody,
-  ].map((part) => _jsonReady(part, captured)).toList();
+  ].map(_jsonReady).toList();
 
   final cut = <String>[];
   final left = <String>[];
@@ -132,7 +132,7 @@ String? _whyViewOnly(RequestDetails details, CapturedRequest? captured) {
 String encodeWire(dynamic value) => jsonEncode(value, toEncodable: _encodable);
 
 Object? _encodable(dynamic value) {
-  if (value is FormData) return _formDataToWire(value, null);
+  if (value is FormData) return _formDataToWire(value);
   if (value is Map) {
     return value.map((key, value) => MapEntry('$key', value));
   }
@@ -146,8 +146,8 @@ Object? _encodable(dynamic value) {
   }
 }
 
-dynamic _jsonReady(dynamic part, CapturedRequest? captured) {
-  if (part is FormData) return _formDataToWire(part, captured);
+dynamic _jsonReady(dynamic part) {
+  if (part is FormData) return _formDataToWire(part);
   // JSON lists are `List<dynamic>`, so this is a binary body.
   if (part is List<int> && part.isNotEmpty) {
     return '<binary data, ${part.length} bytes>';
@@ -155,23 +155,11 @@ dynamic _jsonReady(dynamic part, CapturedRequest? captured) {
   return part;
 }
 
-/// The fields of [data] as a map, for the masker and for showing.
-Map<String, dynamic> formFields(FormData data) => {
-  for (final field in data.fields) field.key: field.value,
-};
-
-Map<String, dynamic> _formDataToWire(FormData data, CapturedRequest? captured) {
+Map<String, dynamic> _formDataToWire(FormData data) {
   return {
     _formDataKey: {
       'fields': [
-        for (final field in data.fields)
-          // The masker leaves form data alone, so mask each field here.
-          [
-            field.key,
-            (captured?.mask({field.key: field.value}) as Map?)?[field.key]
-                    ?.toString() ??
-                field.value,
-          ],
+        for (final field in data.fields) [field.key, field.value],
       ],
       'files': [
         for (final file in data.files)

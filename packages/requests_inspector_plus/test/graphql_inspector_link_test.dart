@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:requests_inspector_plus/requests_inspector_plus.dart';
+import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
+import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
+import 'package:requests_inspector_plus/src/live_viewer/rules.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -122,6 +126,58 @@ void main() {
       expect(inspectorController.requestsList, hasLength(1));
       expect(inspectorController.requestsList.first.statusCode, 200);
       expect(inspectorController.requestsList.first.responseBody, responseBody);
+    });
+
+    test('with a masker hides secrets, and sends the real ones', () async {
+      final sent = <http.Request>[];
+      final link = GraphQLInspectorLink(
+        HttpLink(
+          'https://example.com/graphql?token=real-1&tenant=7',
+          defaultHeaders: {'authorization': 'real-2'},
+          httpClient: MockClient((request) async {
+            sent.add(request);
+            return http.Response(
+              '{"data":{"token":"real-3","name":"ada"}}',
+              200,
+              headers: {'set-cookie': 'real-4'},
+            );
+          }),
+        ),
+        masker: SensitiveDataMasker(),
+      );
+      final responses = await link
+          .request(
+            Request(
+              operation: Operation(document: gql('query me { me }')),
+              variables: const {'password': 'real-5', 'page': 1},
+            ),
+          )
+          .toList();
+
+      final logged = inspectorController.requestsList.single;
+      final forComputer = utf8.decode(await encodeFrame({}, logged));
+      for (final shown in ['$logged', forComputer]) {
+        expect(shown, isNot(contains('real-')));
+        expect(shown, contains('ada'));
+      }
+      expect(logged.queryParameters, {'token': '***', 'tenant': '7'});
+      expect(responses.single.data!['token'], 'real-3');
+      expect('${sent.single.url}', contains('token=real-1&tenant=7'));
+      expect(sent.single.headers['authorization'], 'real-2');
+      expect(sent.single.body, contains('real-5'));
+
+      // The rules of the computer see the query apart from the address.
+      final rule = RedirectRule({
+        'id': 'r1',
+        'type': 'redirect',
+        'to': 'https://two.example',
+        'match': {'address': '*/graphql'},
+      });
+      final request = CapturedRequest.of(logged);
+      expect(rule.matches(request), isTrue);
+      final redirected = rule.prepare(request);
+      expect('${redirected.address}', 'https://two.example/graphql?tenant=7');
+      expect(redirected.removed['query'], {'token'});
     });
   });
 }

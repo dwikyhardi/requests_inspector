@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -7,11 +8,13 @@ import 'package:requests_inspector_plus/requests_inspector_plus.dart';
 import 'package:requests_inspector_plus/src/curl_command_generator.dart';
 import 'package:requests_inspector_plus/src/har_generator.dart';
 import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
+import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 import 'package:requests_inspector_plus/src/requests_filter.dart';
 
 /// Remembers what really leaves the app.
 class _Network implements HttpClientAdapter {
   final sent = <RequestOptions>[];
+  final bodies = <String>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -20,6 +23,11 @@ class _Network implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     sent.add(options);
+    if (requestStream != null) {
+      bodies.add(
+        utf8.decode([await for (final part in requestStream) ...part]),
+      );
+    }
     return ResponseBody.fromString('{}', 200);
   }
 
@@ -181,6 +189,115 @@ void main() {
     });
   });
 
+  group('with a masker', () {
+    setUp(() {
+      InspectorController().requestStopperEnabled = false;
+      dio.interceptors
+        ..clear()
+        ..add(RequestsInspectorInterceptor(masker: SensitiveDataMasker()));
+    });
+
+    /// Everything the person can see, copy or share.
+    Future<String> everywhere() async => [
+          logged(),
+          CurlCommandGenerator(logged()).generate(),
+          const HarGenerator().generateAll([logged()]),
+          utf8.decode(await encodeFrame({}, logged())),
+        ].join('\n');
+
+    test('form data is masked everywhere, but sent as it is', () async {
+      final form = FormData.fromMap({
+        'password': 'real-1',
+        'user': {'pin': 'real-2', 'name': 'ada'},
+        'photo': MultipartFile.fromString('the file', filename: 'a.txt'),
+      });
+      await dio.post(
+        '/login?user[token]=real-3',
+        data: form,
+        options: Options(headers: {'Authorization': 'real-4'}),
+      );
+
+      expect(await everywhere(), isNot(contains('real-')));
+      expect(await everywhere(), contains('ada'));
+      expect(
+        (logged().requestBody as FormData).fields.map((e) => e.value),
+        ['***', '***', 'ada'],
+      );
+      expect(network.sent.single.data, same(form));
+      expect(network.sent.single.headers['Authorization'], 'real-4');
+      expect(address(), contains('user[token]=real-3'));
+      expect(
+        network.bodies.single,
+        allOf(contains('real-1'), contains('real-2'), contains('the file')),
+      );
+    });
+
+    test('an object with toJson is masked everywhere, but sent as it is',
+        () async {
+      final login = _Login('real-1');
+      await dio.post(
+        '/login',
+        data: login,
+        options: Options(contentType: Headers.jsonContentType),
+      );
+      expect(await everywhere(), isNot(contains('real-')));
+      expect(logged().requestBody, {'name': 'ada', 'password': '***'});
+      expect(network.sent.single.data, same(login));
+      expect(network.bodies.single, '{"name":"ada","password":"real-1"}');
+
+      InspectorController().clearAllRequests();
+      await dio.post('/login', data: {'login': login});
+      expect(await everywhere(), isNot(contains('real-')));
+      expect(
+        network.bodies.last,
+        '{"login":{"name":"ada","password":"real-1"}}',
+      );
+    });
+  });
+
+  test('a request added with a masker is masked, but Run sends the real one',
+      () async {
+    final controller = InspectorController();
+    final real = RequestDetails(
+      requestMethod: RequestMethod.POST,
+      url: 'https://one.example/pay?token=real-1&page=1',
+      headers: {'authorization': 'real-2'},
+      queryParameters: {'pin': 'real-3'},
+      requestBody: {'password': 'real-4'},
+      graphqlRequestVars: {'secret': 'real-5'},
+      responseBody: {'token': 'real-6'},
+    );
+    controller.addNewRequest(real, masker: SensitiveDataMasker());
+    expect('${logged()}', isNot(contains('real-')));
+    expect(logged().url, 'https://one.example/pay?token=%2A%2A%2A&page=1');
+    expect(
+      (jsonDecode(LineSplitter.split(utf8.decode(await encodeFrame({}, logged())))
+          .first) as Map)['summary']['viewOnly'],
+      'manual',
+    );
+
+    // The second time, the copy that the first one made is sent again.
+    var shown = logged();
+    final plain = Dio()..httpClientAdapter = network;
+    for (var i = 0; i < 2; i++) {
+      shown = await sendAgain(plain, shown);
+      final sent = network.sent[i];
+      expect('${sent.uri}', '${real.url}&pin=real-3');
+      expect(sent.headers['authorization'], 'real-2');
+      expect(network.bodies[i], '{"password":"real-4"}');
+      expect('$shown', isNot(contains('real-')));
+    }
+  });
+
+  test('a request added without a masker stays the same object', () {
+    final real = RequestDetails(
+      requestMethod: RequestMethod.GET,
+      url: 'https://one.example/?token=x',
+    );
+    InspectorController().addNewRequest(real);
+    expect(logged(), same(real));
+  });
+
   test('a parameter is listed once, under the name the app gave it', () async {
     InspectorController().requestStopperEnabled = false;
     await dio.get(
@@ -214,4 +331,12 @@ void main() {
     expect(CurlCommandGenerator(logged()).generate(), contains('?$query'));
     expect(const HarGenerator().generateAll([logged()]), contains('?$query"'));
   });
+}
+
+class _Login {
+  _Login(this.password);
+
+  final String password;
+
+  Map<String, dynamic> toJson() => {'name': 'ada', 'password': password};
 }

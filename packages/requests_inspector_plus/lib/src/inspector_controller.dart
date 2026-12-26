@@ -386,8 +386,13 @@ class InspectorController extends ChangeNotifier {
   /// The value of [selectedTab] for the live viewer.
   static const liveViewerTab = 2;
 
-  void addNewRequest(RequestDetails request) {
+  /// Shows [request] in the inspector.
+  ///
+  /// With a [masker], the inspector and the computer get a masked copy. **Run**
+  /// still sends the real values.
+  void addNewRequest(RequestDetails request, {SensitiveDataMasker? masker}) {
     if (!_enabled) return;
+    request = maskAdded(request, masker);
     _requestsList.insert(0, request);
     liveViewer.capture(request);
     notifyListeners();

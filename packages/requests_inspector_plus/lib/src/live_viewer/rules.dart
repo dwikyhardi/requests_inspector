@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:http/http.dart' as http;
 
 import '../helpers/graphql_helper.dart';
+import '../helpers/masked_names.dart';
 import '../helpers/sensitive_data_masker.dart';
 import 'captured_request.dart';
 import 'rule_match.dart';
@@ -392,6 +393,10 @@ class _Cleaner {
     return !_allowed.contains(lower);
   }
 
+  /// Like [_isSecret], also for a name such as `user[token]`.
+  bool _hasSecret(String name, String place) =>
+      nameParts(name).any((part) => _isSecret(part, place));
+
   Map<String, dynamic> headers(dynamic headers) => {
     if (headers is Map)
       for (final MapEntry(:key, :value) in headers.entries)
@@ -411,9 +416,7 @@ class _Cleaner {
 
   String? _cleanPair(String pair, String place) {
     final [name, ...rest] = pair.split('=');
-    // `user[token]=1` is how a map in the query is written.
-    final names = _decode(name).split(RegExp(r'[\[\]]'));
-    if (names.any((name) => _isSecret(name, place))) return null;
+    if (_hasSecret(_decode(name), place)) return null;
     final value = _decode(rest.join('='));
     final cleaned = _clean(value, place);
     return cleaned == value
@@ -463,19 +466,19 @@ class _Cleaner {
   FormData _form(FormData data) {
     final copy = data.clone();
     return copy
-      ..fields.removeWhere((field) => _isSecret(field.key, 'body'))
+      ..fields.removeWhere((field) => _hasSecret(field.key, 'body'))
       ..fields.setAll(0, [
         for (final field in copy.fields)
           MapEntry(field.key, _clean(field.value, 'body') as String),
       ])
-      ..files.removeWhere((file) => _isSecret(file.key, 'body'));
+      ..files.removeWhere((file) => _hasSecret(file.key, 'body'));
   }
 
   dynamic _clean(dynamic value, String place) {
     if (value is Map) {
       return <String, dynamic>{
         for (final MapEntry(:key, :value) in value.entries)
-          if (!_isSecret('$key', place)) '$key': _clean(value, place),
+          if (!_hasSecret('$key', place)) '$key': _clean(value, place),
       };
     }
     if (value is List) return [for (final item in value) _clean(item, place)];

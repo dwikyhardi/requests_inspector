@@ -121,7 +121,21 @@ final dio = Dio()
 ```
 
 Matching is by **key name**, case-insensitively, and works recursively through
-nested maps/lists and even JSON encoded inside string values.
+nested maps/lists, form data, objects with `toJson` and even JSON encoded inside
+string values. A nested name such as `user[password]` matches `password`. A value
+without a key of its own is not found, such as one written directly into a GraphQL
+document or a form-encoded text body.
+
+The masker belongs to one interceptor. Give the same one to every other place that
+adds requests, or they are shown with their real values:
+
+```dart
+final masker = SensitiveDataMasker();
+
+Dio()..interceptors.add(RequestsInspectorInterceptor(masker: masker));
+GraphQLInspectorLink(HttpLink(url), masker: masker);
+InspectorController().addNewRequest(requestDetails, masker: masker);
+```
 
 #### Toggling capture at runtime
 
@@ -308,8 +322,10 @@ the command starts again. After **Disconnect** it waits until you press
 **Reconnect**. **Edit** changes the address of the computer and the name of the
 phone, and **Forget this computer** ends it for good.
 
-The computer gets what the inspector shows, over an encrypted connection: masked
-values if you use a `SensitiveDataMasker`, and otherwise the real ones. The phone
+The computer gets what the inspector shows, and for a GraphQL request also its
+headers, over an encrypted connection. Values are masked for requests whose
+interceptor, `GraphQLInspectorLink` or `addNewRequest` has a
+[`SensitiveDataMasker`](#masking-sensitive-information), and real otherwise. The phone
 sends requests only while the viewer is open in a browser on the computer. Until
 then it keeps the newest 1,000 requests, or about 64 MB of them, and sends them
 when a page opens. A body larger than 64 KB stays on the phone until somebody

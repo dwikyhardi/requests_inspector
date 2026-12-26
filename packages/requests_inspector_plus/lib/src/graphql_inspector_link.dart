@@ -12,10 +12,16 @@ import 'live_viewer/rules.dart';
 ///
 /// [HttpLink] throws on HTTP errors (e.g. 400) instead of yielding a [Response],
 /// so failures are logged in [catch] before the exception propagates.
+///
+/// Pass a [SensitiveDataMasker] as `masker` to hide secret headers, variables
+/// and response values in the inspector and on the computer. The real request
+/// and response stay as they are.
 class GraphQLInspectorLink extends Link {
-  GraphQLInspectorLink(this._link);
+  GraphQLInspectorLink(this._link, {SensitiveDataMasker? masker})
+      : _masker = masker;
 
   final Link _link;
+  final SensitiveDataMasker? _masker;
 
   @override
   Stream<Response> request(Request request, [NextLink? forward]) {
@@ -153,6 +159,7 @@ class GraphQLInspectorLink extends Link {
           responseBody: response.response,
           statusCode: 200,
         ),
+        masker: _masker,
       );
       yield response;
     }
@@ -229,7 +236,9 @@ class GraphQLInspectorLink extends Link {
         // shortcut: a link with `useGETForQueries` is sent again as POST, fix it
         // when a server turns out to accept only GET.
         method: 'POST',
-        url: link.uri.toString(),
+        url: link.uri.toString().split('?').first,
+        query: link.uri.query,
+        queryParameters: queryParametersOf(link.uri),
         headers: {
           'content-type': 'application/json',
           'accept': '*/*',
@@ -237,6 +246,7 @@ class GraphQLInspectorLink extends Link {
           ...?request.context.entry<HttpLinkHeaders>()?.headers,
         },
         body: link.serializer.serializeRequest(request),
+        masker: _masker,
         isGraphQLLink: true,
       );
 }

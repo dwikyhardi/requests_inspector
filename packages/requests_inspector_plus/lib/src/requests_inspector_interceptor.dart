@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -313,19 +311,9 @@ class RequestsInspectorInterceptor extends Interceptor {
   (String, Map<String, dynamic>) _extractUrl(RequestOptions options) {
     // Without the parameters, only the query inside the path is left.
     final path = options.copyWith(queryParameters: const {}).uri;
-    Map<String, dynamic> inPath;
-    try {
-      inPath = path.queryParametersAll.map(
-        (key, values) =>
-            MapEntry(key, values.length == 1 ? values.single : values),
-      );
-    } on FormatException {
-      // Not UTF-8.
-      inPath = Uri.splitQueryString(path.query, encoding: latin1);
-    }
     return (
       options.uri.toString().split('?').first,
-      {...inPath, ...options.queryParameters},
+      {...queryParametersOf(path), ...options.queryParameters},
     );
   }
 

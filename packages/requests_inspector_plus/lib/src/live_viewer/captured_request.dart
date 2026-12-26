@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:http/http.dart' as http;
 
@@ -16,6 +17,42 @@ import 'wire.dart';
 /// end up in `toMap()`, `toString()` or on the computer. Requests added with
 /// `addNewRequest` have none.
 final capturedExchanges = Expando<CapturedExchange>();
+
+/// The same for a request that was added with a masker. Apart from
+/// [capturedExchanges], because the computer can only look at it.
+final _added = Expando<(RequestDetails, SensitiveDataMasker)>();
+
+/// The copy of [real] to show when the app added it with a [masker].
+RequestDetails maskAdded(RequestDetails real, SensitiveDataMasker? masker) {
+  if (masker == null || !masker.isEnabled) return real;
+  final shown = RequestDetails(
+    requestName: real.requestName,
+    requestMethod: real.requestMethod,
+    url: _maskUrl(real.url, masker),
+    statusCode: real.statusCode,
+    headers: masker.mask(real.headers),
+    queryParameters: masker.mask(real.queryParameters),
+    requestBody: masker.mask(real.requestBody),
+    graphqlRequestVars: masker.mask(real.graphqlRequestVars),
+    responseBody: masker.mask(real.responseBody),
+    sentTime: real.sentTime,
+    receivedTime: real.receivedTime,
+  );
+  _added[shown] = (real, masker);
+  return shown;
+}
+
+String _maskUrl(String url, SensitiveDataMasker masker) {
+  final [address, ...query] = url.split('?');
+  if (query.isEmpty) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null) return '$address?${masker.placeholder}';
+  final parameters = queryParametersOf(uri);
+  final masked = masker.mask(parameters);
+  return const DeepCollectionEquality().equals(parameters, masked)
+      ? url
+      : '$address?${encodeQuery(masked)}';
+}
 
 /// A request that passed through the interceptor or the GraphQL link.
 class CapturedExchange {
@@ -51,6 +88,19 @@ RequestMethod requestMethodOf(String name) => RequestMethod.values.firstWhere(
   orElse: () => RequestMethod.GET,
 );
 
+/// The parameters in the query of [uri].
+Map<String, dynamic> queryParametersOf(Uri uri) {
+  try {
+    return uri.queryParametersAll.map(
+      (key, values) =>
+          MapEntry(key, values.length == 1 ? values.single : values),
+    );
+  } on FormatException {
+    // Not UTF-8.
+    return Uri.splitQueryString(uri.query, encoding: latin1);
+  }
+}
+
 /// The query as Dio sends it.
 String encodeQuery(dynamic parameters) =>
     parameters is Map && parameters.isNotEmpty
@@ -83,16 +133,19 @@ class CapturedRequest {
   });
 
   /// Requests added with `addNewRequest` have no other source than themselves.
-  factory CapturedRequest.of(RequestDetails shown) =>
-      capturedExchanges[shown]?.request ??
-      CapturedRequest(
-        method: shown.requestMethod.name,
-        url: shown.url,
-        query: encodeQuery(shown.queryParameters),
-        queryParameters: shown.queryParameters,
-        headers: shown.headers,
-        body: shown.requestBody,
-      );
+  factory CapturedRequest.of(RequestDetails shown) {
+    if (capturedExchanges[shown] case final exchange?) return exchange.request;
+    final (real, masker) = _added[shown] ?? (shown, null);
+    return CapturedRequest(
+      method: real.requestMethod.name,
+      url: real.url,
+      query: encodeQuery(real.queryParameters),
+      queryParameters: real.queryParameters,
+      headers: real.headers,
+      body: real.requestBody,
+      masker: masker,
+    );
+  }
 
   final String method;
 
@@ -136,6 +189,7 @@ class CapturedRequest {
             url: url,
             statusCode: statusCode,
             headers: mask(responseHeaders),
+            queryParameters: query.isEmpty ? null : mask(queryParameters),
             requestBody: graphql?.query
                 .replaceAll('\n', '')
                 .replaceAll('__typename', ''),
@@ -301,7 +355,7 @@ class CapturedRequest {
       maskedKeys: masker!.maskedKeys,
       maskValueBuilder: (key, _) => hidden ??= key,
     );
-    finder.mask(value is FormData ? formFields(value) : value);
+    finder.mask(value);
     return hidden;
   }
 }
@@ -383,18 +437,22 @@ Future<RequestDetails> sendAgain(
       labels: [if (edits.isNotEmpty) 'Edited', ...labels],
     );
   }
-  return RequestDetails(
-    requestName: shown.requestName,
-    requestMethod: shown.requestMethod,
-    url: shown.url,
-    statusCode: statusCode,
-    headers: shown.headers,
-    queryParameters: shown.queryParameters,
-    requestBody: shown.requestBody,
-    graphqlRequestVars: shown.graphqlRequestVars,
-    responseBody: responseBody,
-    sentTime: sentTime,
-    receivedTime: DateTime.now(),
+  final (real, masker) = _added[shown] ?? (shown, null);
+  return maskAdded(
+    RequestDetails(
+      requestName: real.requestName,
+      requestMethod: real.requestMethod,
+      url: real.url,
+      statusCode: statusCode,
+      headers: real.headers,
+      queryParameters: real.queryParameters,
+      requestBody: real.requestBody,
+      graphqlRequestVars: real.graphqlRequestVars,
+      responseBody: responseBody,
+      sentTime: sentTime,
+      receivedTime: DateTime.now(),
+    ),
+    masker,
   );
 }
 
