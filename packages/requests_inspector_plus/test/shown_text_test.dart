@@ -26,6 +26,16 @@ void main() {
       expect(convert('{a}'), '{a}');
     });
 
+    test('JSON in a String keeps numbers that Dart can not hold', () {
+      for (final text in [
+        '{"id":12345678901234567890123}',
+        '{"n":0.12345678901234567890}',
+        '{"n":1e999}',
+      ]) {
+        expect(convert(text), text);
+      }
+    });
+
     test('form data has every field and file', () {
       final form = FormData()
         ..fields.addAll(const [

@@ -12,16 +12,25 @@ class JsonPrettyConverter {
     if (value is FormData) {
       return 'FormData:\n${formText([...value.fields, for (final e in value.files) MapEntry(e.key, e.value.filename)])}';
     }
-    final json = value is String ? _decode(value) : plainJson(value);
+    if (value is String) return _format(value);
+    final json = plainJson(value);
     return json is String ? json : _encoder.convert(json);
   }
 
-  static dynamic _decode(String text) {
+  /// [text] with line breaks when it is JSON, otherwise as it is.
+  static String _format(String text) {
     if (!text.trimLeft().startsWith(RegExp(r'[{\[]'))) return text;
     try {
-      return jsonDecode(text);
+      final formatted = _encoder.convert(jsonDecode(text));
+      // Dart rounds a number that is too long. Then the text stays as it was.
+      final isExact = RegExp(r'\d{16,}')
+          .allMatches(text)
+          .every((e) => formatted.contains(e[0]!));
+      return isExact ? formatted : text;
     } on FormatException {
       return text;
+    } on JsonUnsupportedObjectError {
+      return text; // A number such as 1e999 becomes infinite.
     }
   }
 }
