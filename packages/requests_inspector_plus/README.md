@@ -124,7 +124,7 @@ Matching is by **key name**, case-insensitively, and works recursively through
 nested maps/lists, form data, objects with `toJson` and even JSON encoded inside
 string values. A nested name such as `user[password]` matches `password`. A value
 without a key of its own is not found, such as one written directly into a GraphQL
-document or a form-encoded text body.
+document, a form-encoded text body, or a part of an address other than its query.
 
 The masker belongs to one interceptor. Give the same one to every other place that
 adds requests, or they are shown with their real values:

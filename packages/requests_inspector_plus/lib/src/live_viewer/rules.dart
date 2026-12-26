@@ -447,7 +447,11 @@ class _Cleaner {
       final String text => isForm || text.trim().isEmpty || _json(text) != null,
       final FormData data => data.files.isEmpty,
       List<int>() || Stream() => false,
-      _ => true,
+      Map() || List() || num() || bool() => true,
+      _ => switch (jsonDecode(encodeWire(body))) {
+        final String text => _json(text) != null,
+        _ => true,
+      },
     };
     if (!isChecked && !allowUnchecked) {
       throw const RuleException(
@@ -493,7 +497,8 @@ class _Cleaner {
     if (value == null || value is num || value is bool) return value;
     // An object of the app: what it becomes as JSON is what counts.
     final json = jsonDecode(encodeWire(value));
-    return json is String ? value : _clean(json, place);
+    final cleaned = _clean(json, place);
+    return json is String && cleaned == json ? value : cleaned;
   }
 
   static dynamic _json(String text) {
