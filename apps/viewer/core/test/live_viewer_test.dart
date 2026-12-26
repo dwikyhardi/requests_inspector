@@ -1361,15 +1361,16 @@ void main() {
         );
         final result = await answer;
         expect(result, isFine ? isA<Response>() : isA<DioException>());
-        final response =
-            result is DioException ? result.response! : result as Response;
+        final response = result is DioException
+            ? result.response!
+            : result as Response;
         expect(response.statusCode, status);
         await until(() => page.paused.isEmpty);
       }
-      expect(
-        InspectorController().requestsList.map((e) => e.statusCode),
-        [500, 200],
-      );
+      expect(InspectorController().requestsList.map((e) => e.statusCode), [
+        500,
+        200,
+      ]);
     });
 
     test('headers sent back as they were shown stay', () async {
