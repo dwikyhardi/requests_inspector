@@ -25,6 +25,12 @@
   - Copying the title of a GraphQL request without a name gives its address, not an empty text.
   - The tree view tells the text `"[]"` from an empty list, and shows the size of small files.
 - The search of the list no longer fails on a response that is not JSON, such as a stream, and no longer finds `null` in requests without a response.
+- Search in the request details:
+  - A match no longer repeats characters: with a search for `00`, `1000` was shown as `10000`. Matches do not overlap.
+  - The page scrolls to a match only when you search or step to one, not each time the app makes a request. A block that holds the match can be folded.
+  - The brace of a GraphQL block is highlighted, as it is counted.
+  - **Run** counts the matches of the new response.
+  - The field keeps its text when you change the tab, and the keyboard opens each time.
 
 ## 1.2.0
 

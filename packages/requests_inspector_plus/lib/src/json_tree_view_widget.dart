@@ -103,7 +103,7 @@ class JsonTreeView extends StatelessWidget {
       titleString: _buildTitleString(keyName),
       children: children,
       collapsedCount: map.length,
-      isObject: true,
+      opening: '{',
       closing: '} ,',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
@@ -140,7 +140,7 @@ class JsonTreeView extends StatelessWidget {
       titleString: _buildTitleString(keyName),
       children: children,
       collapsedCount: list.length,
-      isObject: false,
+      opening: '[',
       closing: '] ,',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
@@ -182,7 +182,7 @@ class JsonTreeView extends StatelessWidget {
       titleString: _buildTitleString(keyName),
       children: children,
       collapsedCount: length,
-      isObject: true,
+      opening: '{',
       closing: '} ,',
       initiallyExpanded: isRoot || _expandChildren,
       isDarkMode: _isDarkMode,
@@ -337,7 +337,9 @@ class TreeExpansionTile extends StatefulWidget {
   final List<Widget> children;
   final bool initiallyExpanded;
   final int collapsedCount;
-  final bool isObject;
+
+  /// The bracket after [titleString].
+  final String opening;
 
   /// Shown after the count while the node is collapsed.
   final String closing;
@@ -356,7 +358,7 @@ class TreeExpansionTile extends StatefulWidget {
     required this.children,
     required this.initiallyExpanded,
     required this.collapsedCount,
-    required this.isObject,
+    required this.opening,
     required this.closing,
     this.footer,
     required this.isDarkMode,
@@ -398,7 +400,9 @@ class _TreeExpansionTileState extends State<TreeExpansionTile> {
         final isActive = currentMatchIndex >= widget.matchIndexOffset &&
             currentMatchIndex < widget.matchIndexOffset + widget.totalMatches;
 
-        if (isActive && !_expanded) {
+        if (isActive &&
+            !_expanded &&
+            context.read<InspectorController>().isMatchPending) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
               setState(() {
@@ -465,7 +469,7 @@ class _TreeExpansionTileState extends State<TreeExpansionTile> {
     final hasTitleString = widget.titleString.isNotEmpty;
 
     final bracketSpans = <InlineSpan>[
-      TextSpan(text: widget.isObject ? '{' : '[', style: titleStyle),
+      TextSpan(text: widget.opening, style: titleStyle),
       if (!_expanded) ...[
         TextSpan(
           text: widget.collapsedCount.toString(),

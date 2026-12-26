@@ -141,7 +141,10 @@ class _HighlightedTextState extends State<HighlightedText> {
 
   void _triggerScroll() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (!mounted) return;
+      final controller = context.read<InspectorController>();
+      if (controller.isMatchPending) {
+        controller.isMatchPending = false;
         Scrollable.ensureVisible(
           _key.currentContext!,
           alignment: 0.5,

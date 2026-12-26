@@ -7,24 +7,12 @@ class SearchHelper {
       return [];
     }
 
-    final searchText = text.toLowerCase();
-    final searchQuery = query.toLowerCase();
-
-    final matches = <SearchMatch>[];
-    var startIndex = 0;
-
-    while (true) {
-      final index = searchText.indexOf(searchQuery, startIndex);
-      if (index == -1) break;
-
-      matches.add(SearchMatch(
-        start: index,
-        end: index + searchQuery.length,
-      ));
-      startIndex = index + 1;
-    }
-
-    return matches;
+    // Not on a text in lower case: that can be longer than the original.
+    return [
+      for (final match
+          in RegExp(RegExp.escape(query), caseSensitive: false).allMatches(text))
+        SearchMatch(start: match.start, end: match.end),
+    ];
   }
 }
 

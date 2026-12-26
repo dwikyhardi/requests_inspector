@@ -153,6 +153,11 @@ class InspectorController extends ChangeNotifier {
   int _totalMatches = 0;
   int _currentMatchIndex = -1;
 
+  /// Whether the page still has to unfold and scroll to the current match.
+  /// Without this, each rebuild would undo what the person scrolled or folded.
+  @internal
+  bool isMatchPending = false;
+
   String _searchUrlQuery = '';
   RequestMethod? _filterRequestMethod;
   int? _filterStatusCode;
@@ -237,6 +242,7 @@ class InspectorController extends ChangeNotifier {
   set selectedTab(int value) {
     if (_selectedTab == value) return;
     _selectedTab = value;
+    isMatchPending = true;
     notifyListeners();
   }
 
@@ -392,7 +398,7 @@ class InspectorController extends ChangeNotifier {
     if (currentRequest != _selectedRequest) return;
 
     _selectedRequest = result;
-
+    _updateTotalMatches();
     notifyListeners();
   }
 
@@ -525,6 +531,7 @@ class InspectorController extends ChangeNotifier {
   void nextMatch() {
     if (_totalMatches == 0) return;
     _currentMatchIndex = (_currentMatchIndex + 1) % _totalMatches;
+    isMatchPending = true;
     notifyListeners();
   }
 
@@ -532,6 +539,7 @@ class InspectorController extends ChangeNotifier {
     if (_totalMatches == 0) return;
     _currentMatchIndex =
         (_currentMatchIndex - 1 + _totalMatches) % _totalMatches;
+    isMatchPending = true;
     notifyListeners();
   }
 
@@ -552,6 +560,7 @@ class InspectorController extends ChangeNotifier {
     );
     _totalMatches = scanner.total;
     _currentMatchIndex = scanner.total > 0 ? 0 : -1;
+    isMatchPending = true;
   }
 
   void toggleExpandChildren() {
