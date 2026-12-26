@@ -6,7 +6,7 @@ import 'masked_names.dart';
 
 /// Signature for a custom masking callback.
 ///
-/// Receives the matched [key] and its original [value] and returns the value
+/// Receives the matched [key], which is `card` for a field `user[card]`, and its original [value] and returns the value
 /// that should be logged in its place. Useful when a fixed placeholder is not
 /// enough (e.g. keeping the last 4 digits of a card number).
 typedef MaskValueBuilder = dynamic Function(String key, dynamic value);
@@ -88,8 +88,9 @@ class SensitiveDataMasker {
   }
 
   dynamic _maskValue(String? key, dynamic value) {
-    if (key != null && isMaskedName(maskedKeys, key)) {
-      return _maskValueBuilder?.call(key, value) ?? placeholder;
+    final matched = key == null ? null : maskedPart(maskedKeys, key);
+    if (matched != null) {
+      return _maskValueBuilder?.call(matched, value) ?? placeholder;
     }
 
     value = jsonOf(value);
