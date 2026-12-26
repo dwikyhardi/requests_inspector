@@ -16,6 +16,8 @@
   - Typed text stays when you scroll or change the method.
 - A stopped response keeps its headers when they were not edited. Before, the app got none.
 - Edited GraphQL variables of a request that was paused from the computer are sent.
+- The **Dark Mode** switch in the menu of the inspector moves when you tap it.
+- The tree view of a GraphQL query highlights matches in the names of its blocks too. While you search, tapping such a name selects text; the arrow folds the block.
 
 ## 1.2.0
 
