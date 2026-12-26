@@ -35,12 +35,19 @@ class _MyAppState extends State<MyApp> {
   List<Post> posts = [];
   bool isLoading = true;
 
-  Future<void> _load() => fetchPostsUsingInterceptor().then(
-    (value) => setState(() {
-      posts = value;
+  Future<void> _load() async {
+    var loaded = <Post>[];
+    try {
+      loaded = await fetchPostsUsingInterceptor();
+    } catch (error) {
+      log('$error');
+    }
+    if (!mounted) return;
+    setState(() {
+      posts = loaded;
       isLoading = false;
-    }),
-  );
+    });
+  }
 
   @override
   void initState() {
@@ -157,9 +164,9 @@ Future<List<Post>> fetchPostsGraphQlUsingGraphQLFlutterInterceptor() async {
   final result = await client.query(options);
   if (result.hasException) {
     log(result.exception.toString());
-  } else {
-    log(result.data.toString());
+    return [];
   }
+  log(result.data.toString());
   var post = Post.fromMap(result.data?['post']);
   return [post];
 }
@@ -187,9 +194,9 @@ Future<List<Post>>
   final result = await client.query(options);
   if (result.hasException) {
     log(result.exception.toString());
-  } else {
-    log(result.data.toString());
+    return [];
   }
+  log(result.data.toString());
   var post = Post.fromMap(result.data?['post']);
   return [post];
 }

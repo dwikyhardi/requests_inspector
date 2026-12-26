@@ -58,7 +58,17 @@ def release(package):
         ).strip()
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         if tagged_commit != head:
-            raise RuntimeError(f"{tag} already points to a different commit")
+            earlier = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", tagged_commit, head]
+            )
+            if earlier.returncode != 0:
+                raise RuntimeError(f"{tag} already points to a different commit")
+            print(
+                f"::warning::{tag} is an earlier commit and not on pub.dev yet. If its"
+                " publish workflow failed, rerun that. Skipping.",
+                flush=True,
+            )
+            return
         print(f"{tag} already exists; retry its publish workflow if necessary.", flush=True)
         return
     if exists.returncode != 1:

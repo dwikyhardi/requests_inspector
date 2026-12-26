@@ -198,7 +198,7 @@ Captured requests often hold real tokens and personal data, so:
   pretend to be your computer.
 - That key and the phones that paired are in `requests_inspector_viewer/phones.json`
   in your folder for settings: `~/Library/Application Support` on macOS, `%APPDATA%`
-  on Windows, `~/.config` on Linux. Only your account can open it. Do not share it
+  on Windows, `$XDG_CONFIG_HOME` or else `~/.config` on Linux. Only your account can open it. Do not share it
   or put it in a backup others can read: with it, another device on the network
   could pretend to be your computer and receive the traffic of your phones. If that
   may have happened, start with `--forget-phones`.
