@@ -8,10 +8,17 @@ Set<String> nameParts(Object? name) => {
 };
 
 /// Whether the value under [name] is hidden. [maskedKeys] are in lower case.
-bool isMaskedName(Set<String> maskedKeys, Object? name) {
-  final lower = '$name'.toLowerCase();
-  return maskedKeys.contains(lower) ||
-      lower.contains('[') && nameParts(lower).any(maskedKeys.contains);
+bool isMaskedName(Set<String> maskedKeys, Object? name) =>
+    maskedPart(maskedKeys, name) != null;
+
+/// [name] or the part of it that is in [maskedKeys].
+String? maskedPart(Set<String> maskedKeys, Object? name) {
+  final text = '$name';
+  if (maskedKeys.contains(text.toLowerCase())) return text;
+  if (!text.contains('[')) return null;
+  return nameParts(text)
+      .where((part) => maskedKeys.contains(part.toLowerCase()))
+      .firstOrNull;
 }
 
 /// What `jsonEncode` makes of an object of the app that has `toJson`, and the map
