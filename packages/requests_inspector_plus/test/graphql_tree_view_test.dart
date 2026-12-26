@@ -133,6 +133,17 @@ query Q @live {
       );
     });
 
+    test('reads a long text, and a text without an end', () {
+      final long = 'a' * 5000000;
+      for (final text in ['"$long"', '"""$long"""']) {
+        expect(flattenGraphql('{ s(q: $text) }'), '{\ns(q: $text)\n}');
+      }
+      final watch = Stopwatch()..start();
+      final open = r'a\"' * 50000;
+      expect(flattenGraphql('{ s(q: "$open'), '{\ns(q: "$open\n}');
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
     test('ignores brackets and # in the texts of arguments', () {
       for (final text in [
         '"a) b"',
