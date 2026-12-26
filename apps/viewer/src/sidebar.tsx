@@ -84,7 +84,7 @@ function noteOf(source: Source) {
     (source.pause.requests || source.pause.responses) && 'Pausing',
     source.dropped > 0 && `${source.dropped} missing`,
   ].filter(Boolean);
-  return notes.length ? notes.join(', ') : undefined;
+  return notes.join(', ');
 }
 
 /** `isWide`: takes the full width, instead of only what the title needs. */

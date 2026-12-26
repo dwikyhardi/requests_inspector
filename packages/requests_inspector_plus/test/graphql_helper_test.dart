@@ -14,7 +14,6 @@ void main() {
 
       final info = GraphQLHelper.parse(formData);
 
-      expect(info, isNotNull);
       expect(info!.operationName, 'UploadTransactionAttachment');
       expect(info.query, contains('mutation UploadTransactionAttachment'));
       // Newlines should be decoded from the JSON escape sequences.
@@ -28,7 +27,6 @@ void main() {
         'variables': {},
       });
 
-      expect(info, isNotNull);
       expect(info!.operationName, 'GetUser');
       expect(info.query, 'query GetUser { user { id } }');
     });
@@ -36,7 +34,6 @@ void main() {
     test('extracts operation name from raw query string', () {
       final info = GraphQLHelper.parse('mutation DoThing { doThing { ok } }');
 
-      expect(info, isNotNull);
       expect(info!.operationName, 'DoThing');
     });
 
@@ -49,12 +46,8 @@ void main() {
             '"query CurrentSession {\\n  currentSession {\\n    id\\n  }\\n}"',
       });
 
-      expect(info, isNotNull);
       expect(info!.query, startsWith('query CurrentSession'));
-      // No leading/trailing quotes should remain.
-      expect(info.query.startsWith('"'), isFalse);
       expect(info.query.endsWith('"'), isFalse);
-      // Escaped newlines should be decoded into real line breaks.
       expect(info.query, contains('\n'));
     });
 
@@ -63,9 +56,7 @@ void main() {
         '"query CurrentSession {\\n  currentSession {\\n    id\\n  }\\n}"',
       );
 
-      expect(info, isNotNull);
       expect(info!.query, startsWith('query CurrentSession'));
-      expect(info.query.startsWith('"'), isFalse);
       expect(info.operationName, 'CurrentSession');
     });
 

@@ -3,37 +3,16 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 class JsonPrettyConverter {
-  static JsonPrettyConverter? _instance;
-
-  factory JsonPrettyConverter() =>
-      _instance ??= JsonPrettyConverter._internal();
-
-  JsonPrettyConverter._internal() {
-    _encoder = const JsonEncoder.withIndent('  ');
-  }
-
-  static late final JsonEncoder _encoder;
+  static const _encoder = JsonEncoder.withIndent('  ');
 
   dynamic convert(dynamic text) {
-    late final dynamic prettyprint;
-
     if (text is Map || text is String || text is List)
-      prettyprint = _convertToPrettyJsonFromMapOrJson(text);
-    else if (text is FormData)
-      prettyprint = 'FormData:\n${_convertToPrettyFromFormData(text)}';
-    else if (text == null)
-      prettyprint = '';
-    else if (text is bool)
-      prettyprint = text;
-    else if (text is num)
-      prettyprint = text;
-    else if (text is double)
-      prettyprint = text;
-    else if (text is int)
-      prettyprint = text;
-    else
-      prettyprint = text.toString();
-    return prettyprint;
+      return _convertToPrettyJsonFromMapOrJson(text);
+    if (text is FormData)
+      return 'FormData:\n${_convertToPrettyFromFormData(text)}';
+    if (text == null) return '';
+    if (text is bool || text is num) return text;
+    return text.toString();
   }
 
   String _convertToPrettyFromFormData(FormData text) {

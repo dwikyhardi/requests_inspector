@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:developer';
 
 import 'package:dio/dio.dart';
@@ -26,7 +25,7 @@ void main() {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({super.key});
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -89,8 +88,6 @@ class _MyAppState extends State<MyApp> {
             }
 
             return const Text('Empty list (error)');
-
-            // By default, show a loading spinner.
           }(),
         ),
       ),
@@ -98,7 +95,6 @@ class _MyAppState extends State<MyApp> {
   }
 }
 
-// Fetching methods
 Future<List<Post>> fetchPosts() async {
   final dio = Dio(BaseOptions(validateStatus: (_) => true));
   final params = {'userId': 1};
@@ -113,7 +109,6 @@ Future<List<Post>> fetchPosts() async {
   InspectorController().addNewRequest(
     RequestDetails(
       requestName: 'Posts',
-      // Optional
       requestMethod: RequestMethod.GET,
       url: 'https://jsonplaceholder.typicode.com/posts',
       queryParameters: params,
@@ -142,11 +137,7 @@ Future<List<Post>> fetchPostsUsingInterceptor() async {
   )..interceptors.add(RequestsInspectorInterceptor());
   final params = {'userId': 1};
 
-  final response = await dio.get(
-    '$apiUrl/posts',
-    queryParameters: params,
-    // The request does no need the body, but added for TESTING
-  );
+  final response = await dio.get('$apiUrl/posts', queryParameters: params);
 
   final posts =
       List.from(response.data['posts']).map((e) => Post.fromMap(e)).toList();
@@ -211,7 +202,6 @@ Future<List<Post>>
   return [post];
 }
 
-// Post model
 class Post {
   final int id;
   final String title;
@@ -223,18 +213,6 @@ class Post {
     required this.body,
   });
 
-  Post copyWith({int? id, String? title, String? body}) {
-    return Post(
-      id: id ?? this.id,
-      title: title ?? this.title,
-      body: body ?? this.body,
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {'id': id, 'title': title, 'body': body};
-  }
-
   factory Post.fromMap(Map<String, dynamic> map) {
     return Post(
       id: int.tryParse(map['id'].toString()) ?? 0,
@@ -242,39 +220,14 @@ class Post {
       body: map['body'] ?? '',
     );
   }
-
-  String toJson() => json.encode(toMap());
-
-  factory Post.fromJson(String source) => Post.fromMap(json.decode(source));
-
-  @override
-  String toString() {
-    return 'Post(id: $id, title: $title, body: $body)';
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-
-    return other is Post &&
-        other.id == id &&
-        other.title == title &&
-        other.body == body;
-  }
-
-  @override
-  int get hashCode {
-    return id.hashCode ^ title.hashCode ^ body.hashCode;
-  }
 }
 
-// Posts widget
 class PostsListWidget extends StatelessWidget {
   const PostsListWidget({
-    Key? key,
+    super.key,
     required this.postsList,
     required this.onRefresh,
-  }) : super(key: key);
+  });
 
   final RefreshCallback onRefresh;
 

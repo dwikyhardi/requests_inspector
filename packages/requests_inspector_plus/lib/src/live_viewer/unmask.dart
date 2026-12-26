@@ -59,7 +59,7 @@ class _Unmask {
       );
     } else if (shown is List) {
       shown.forEach(_collectMasks);
-    } else if (_decode(shown) case final decoded?) {
+    } else if (decodeJson(shown) case final decoded?) {
       _collectMasks(decoded);
     }
   }
@@ -84,9 +84,9 @@ class _Unmask {
       return _mergeLists(real, shown, edited, field);
     }
 
-    final realJson = _decode(real);
-    final shownJson = _decode(shown);
-    final editedJson = _decode(edited);
+    final realJson = decodeJson(real);
+    final shownJson = decodeJson(shown);
+    final editedJson = decodeJson(edited);
     if (realJson != null && shownJson != null && editedJson != null) {
       return jsonEncode(_merge(realJson, shownJson, editedJson, field));
     }
@@ -146,16 +146,16 @@ class _Unmask {
     }
     return value;
   }
+}
 
-  /// The masker also looks inside strings that hold a JSON object or list.
-  static dynamic _decode(dynamic value) {
-    if (value is! String) return null;
-    final start = value.trimLeft();
-    if (!start.startsWith('{') && !start.startsWith('[')) return null;
-    try {
-      return jsonDecode(value);
-    } on FormatException {
-      return null;
-    }
+/// The masker also looks inside strings that hold a JSON object or list.
+dynamic decodeJson(dynamic value) {
+  if (value is! String) return null;
+  final start = value.trimLeft();
+  if (!start.startsWith('{') && !start.startsWith('[')) return null;
+  try {
+    return jsonDecode(value);
+  } on FormatException {
+    return null;
   }
 }

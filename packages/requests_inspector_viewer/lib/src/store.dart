@@ -108,8 +108,8 @@ int _countLines(Uint8List bytes) {
 }
 
 /// Why a request can only be viewed: the app added it itself, it is a WebSocket
-/// message, its body can be read only once, or it comes from a file.
-const _viewOnly = {'manual', 'websocket', 'stream', 'upload', 'session'};
+/// message, or its body can be read only once.
+const _viewOnly = {'manual', 'websocket', 'stream', 'upload'};
 
 /// Keeps only known fields of a summary that came from outside, with the types
 /// the page expects.
@@ -179,7 +179,6 @@ class Store {
   /// Puts in all parts of [entry], once the phone sent them.
   // shortcut: the next add makes room, when the body pushed the total over.
   void replaceParts(Entry entry, Uint8List parts) {
-    if (_entries[entry.id] != entry) return;
     _bytes += parts.length - entry.parts.length;
     entry.parts = parts;
   }

@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, showMessage, textScale, useEverySecond } from './controls.tsx';
 import { showEditor } from './editor.tsx';
@@ -27,7 +27,7 @@ export const RequestList = memo(function RequestList() {
    */
   const anchor = useRef<{ id: number; offset: number } | null>(null);
 
-  const phones = useMemo(() => (sources.length > 1 ? new Map(sources.map((source) => [source.id, source.name])) : null), [sources]);
+  const phones = sources.length > 1 ? new Map(sources.map((source) => [source.id, source.name])) : null;
 
   const topOf = (id: number) => {
     const index = model.indexInShown(id);

@@ -72,7 +72,7 @@ class _ResponseStopperEditorDialogState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: _buildBody(context)),
+                Expanded(child: _buildBody()),
                 Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: ElevatedButton(
@@ -90,7 +90,7 @@ class _ResponseStopperEditorDialogState
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody() {
     return Scrollbar(
       trackVisibility: true,
       thumbVisibility: true,

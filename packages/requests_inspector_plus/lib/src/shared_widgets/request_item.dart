@@ -7,14 +7,11 @@ import '../live_viewer/captured_request.dart';
 class RequestItemWidget extends StatelessWidget {
   const RequestItemWidget({
     super.key,
-    required RequestDetails request,
-    required bool isSelected,
-    required bool isDarkMode,
-    required void Function(BuildContext context, RequestDetails request) onTap,
-  })  : _request = request,
-        _isSelected = isSelected,
-        _isDarkMode = isDarkMode,
-        _onTap = onTap;
+    required this._request,
+    required this._isSelected,
+    required this._isDarkMode,
+    required this._onTap,
+  });
 
   final RequestDetails _request;
   final bool _isSelected;
@@ -66,7 +63,6 @@ class RequestItemWidget extends StatelessWidget {
         _request.statusCode?.toString() ?? 'Err',
         style: const TextStyle(fontSize: 16.0, fontWeight: FontWeight.bold),
       ),
-      // Pass the current context and the request to the onTap callback
       onTap: () => _onTap(context, _request),
     );
 
@@ -81,8 +77,6 @@ class RequestItemWidget extends StatelessWidget {
         child: child,
       );
     }
-    // This theme data copy will implicitly update if the main MaterialApp's theme changes,
-    // as it's rebuilding as part of the _InspectorState's build method
     return Material(
       type: MaterialType.transparency,
       child: Theme(

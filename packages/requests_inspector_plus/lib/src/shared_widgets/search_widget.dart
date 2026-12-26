@@ -13,15 +13,12 @@ class SearchWidget extends StatefulWidget {
 }
 
 class _SearchWidgetState extends State<SearchWidget> {
-  late final TextEditingController _textController;
-  late final FocusNode _focusNode;
+  final _textController = TextEditingController();
+  final _focusNode = FocusNode();
 
   @override
   void initState() {
     super.initState();
-    _textController = TextEditingController();
-    _focusNode = FocusNode();
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
 
@@ -104,9 +101,7 @@ class _SearchWidgetState extends State<SearchWidget> {
                   ),
                   IconButton(
                     icon: Icon(Icons.close, size: 20, color: iconColor),
-                    onPressed: () {
-                      InspectorController().toggleSearchVisibility();
-                    },
+                    onPressed: InspectorController().toggleSearchVisibility,
                     tooltip: 'Close',
                   ),
                 ],
@@ -114,9 +109,7 @@ class _SearchWidgetState extends State<SearchWidget> {
               border: const OutlineInputBorder(),
               isDense: true,
             ),
-            onChanged: (value) {
-              InspectorController().updateSearchQuery(value);
-            },
+            onChanged: InspectorController().updateSearchQuery,
             onSubmitted: (_) {
               final isShiftPressed = HardwareKeyboard.instance.isShiftPressed;
               if (isShiftPressed) {

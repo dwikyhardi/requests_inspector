@@ -80,7 +80,7 @@ typedef PreparedFrame = (Map<String, dynamic>, List<dynamic>);
   final frameHeader = {
     ...header,
     'summary': {
-      'method': captured?.method.toUpperCase() ?? details.requestMethod.name,
+      'method': details.methodName,
       'url': _short(details.url, 8000),
       'query': _short(captured?.maskedQuery ?? '', 500),
       'name': _short(_nameFromApp(details), 200),

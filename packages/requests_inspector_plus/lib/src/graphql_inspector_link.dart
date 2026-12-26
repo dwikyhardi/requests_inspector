@@ -50,13 +50,11 @@ class GraphQLInspectorLink extends Link {
     final labels = matched?.labels ?? const <String>[];
 
     try {
-      await for (final entry in (matched == null || matched.isEmpty
-              ? link.request(request, forward)
-              : _requestWithRules(matched, link, request, forward))
-          // Per-event timestamp: when this response arrived on the stream.
-          .map((event) => MapEntry(DateTime.now(), event))) {
-        final responseReceivedAt = entry.key;
-        final response = entry.value;
+      await for (final response in matched == null || matched.isEmpty
+          ? link.request(request, forward)
+          : _requestWithRules(matched, link, request, forward)) {
+        // Per-event timestamp: when this response arrived on the stream.
+        final responseReceivedAt = DateTime.now();
 
         _logHttpExchange(
           request: request,
@@ -73,15 +71,6 @@ class GraphQLInspectorLink extends Link {
         );
         yield response;
       }
-    } on HttpLinkServerException catch (exception) {
-      _logHttpServerException(
-        request: request,
-        link: link,
-        sentTime: requestHandlerStartedAt,
-        labels: labels,
-        exception: exception,
-      );
-      rethrow;
     } on ServerException catch (exception) {
       _logHttpServerException(
         request: request,
@@ -92,12 +81,14 @@ class GraphQLInspectorLink extends Link {
       );
       rethrow;
     } on HttpLinkParserException catch (exception) {
-      _logHttpParserException(
+      _logHttpExchange(
         request: request,
         link: link,
         sentTime: requestHandlerStartedAt,
         labels: labels,
-        exception: exception,
+        statusCode: exception.response.statusCode,
+        headers: exception.response.headers,
+        responseBody: exception.response.body,
       );
       rethrow;
     }
@@ -185,25 +176,6 @@ class GraphQLInspectorLink extends Link {
       headers: httpException?.response.headers,
       responseBody:
           exception.parsedResponse?.response ?? httpException?.response.body,
-    );
-  }
-
-  /// Maps a response body parse failure to inspector fields.
-  void _logHttpParserException({
-    required Request request,
-    required HttpLink link,
-    required DateTime sentTime,
-    required List<String> labels,
-    required HttpLinkParserException exception,
-  }) {
-    _logHttpExchange(
-      request: request,
-      link: link,
-      sentTime: sentTime,
-      labels: labels,
-      statusCode: exception.response.statusCode,
-      headers: exception.response.headers,
-      responseBody: exception.response.body,
     );
   }
 

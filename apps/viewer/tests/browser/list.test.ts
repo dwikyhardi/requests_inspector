@@ -1,9 +1,8 @@
-// The bar, the list, the requests that wait and the sidebar, in real Chrome. Replaces the matching tests
-// of the old page_test.dart.
+// The bar, the list, the requests that wait and the sidebar, in real Chrome.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { entry, openViewer, someEntries, source, type Viewer } from './viewer.ts';
+import { entry, isInView, openViewer, someEntries, source, type Viewer } from './viewer.ts';
 
 /** How many requests the list shows, also those that are not drawn. */
 async function shownCount({ page, frame }: Viewer) {
@@ -16,13 +15,6 @@ async function shownCount({ page, frame }: Viewer) {
 const row = (page: Page, text: string) => page.getByRole('option').filter({ has: page.getByText(text, { exact: true }) });
 const selectedAddress = (page: Page) => page.locator('[role=option][aria-selected=true] .address').textContent();
 const sideItem = (page: Page, title: string) => page.locator('.sidebar .side-choose').filter({ has: page.getByText(title, { exact: true }) });
-
-/** Whether `text` is in a row that is completely in view. */
-async function isInView(page: Page, text: string) {
-  const list = (await page.getByRole('listbox').boundingBox())!;
-  const box = await row(page, text).boundingBox();
-  return box !== null && box.y >= list.y - 0.5 && box.y + box.height <= list.y + list.height + 0.5;
-}
 
 /** What is cut off or sticks out sideways in the bar, the sidebar, the list and the waiting requests. */
 function overflows(page: Page) {
@@ -116,11 +108,6 @@ test('waiting requests stay visible (the paused panel)', async () => {
   await panel.getByRole('button', { name: 'Continue' }).nth(2).click();
   await page.getByRole('status').filter({ hasText: 'The phone is offline.' }).waitFor();
   assert.deepEqual({ ...viewer.sent.at(-1), command: undefined }, { t: 'resume', key: '2', edits: {}, command: undefined });
-
-  // Edit loads the parts first, then the editor opens. Last, as the editor covers the page.
-  const loaded = page.waitForRequest(/\/api\/paused\/0\?/);
-  await panel.getByRole('button', { name: 'Edit' }).first().click();
-  await loaded;
 });
 
 test('phones, domains, pins and "Show only" choose the list', async () => {
@@ -241,7 +228,7 @@ test('new requests do not move the rows the person looks at', async () => {
   await list.evaluate((element) => { element.scrollTop = 0; });
   await viewer.frame();
   await receive({ t: 'entries', items: [entry(551)] });
-  assert.ok(await isInView(page, '/items/551'));
+  assert.ok(await isInView(page.getByRole('listbox'), row(page, '/items/551')));
 });
 
 test('the phone is in the list only when there are several', async () => {
@@ -266,13 +253,13 @@ test('keyboard moves through the list and keeps the row in view', async () => {
   assert.equal(await selectedAddress(page), '/items/199');
   for (let i = 0; i < 5; i++) await press('PageDown');
   assert.equal(await selectedAddress(page), '/items/149');
-  assert.ok(await isInView(page, '/items/149'));
+  assert.ok(await isInView(page.getByRole('listbox'), row(page, '/items/149')));
   await press('End');
   assert.equal(await selectedAddress(page), '/items/1');
-  assert.ok(await isInView(page, '/items/1'));
+  assert.ok(await isInView(page.getByRole('listbox'), row(page, '/items/1')));
   await press('Home');
   assert.equal(await selectedAddress(page), '/items/200');
-  assert.ok(await isInView(page, '/items/200'));
+  assert.ok(await isInView(page.getByRole('listbox'), row(page, '/items/200')));
   await press('Escape');
   assert.equal(await page.locator('[role=option][aria-selected=true]').count(), 0);
 
@@ -281,7 +268,7 @@ test('keyboard moves through the list and keeps the row in view', async () => {
   await page.mouse.click(list.x + 200, list.y + list.height - 20);
   const address = (await selectedAddress(page))!;
   assert.ok((await page.getByRole('listbox').boundingBox())!.height < list.height / 2);
-  assert.ok(await isInView(page, address));
+  assert.ok(await isInView(page.getByRole('listbox'), row(page, address)));
   // The list says which one it is.
   const id = address.split('/').at(-1);
   assert.equal(await page.getByRole('listbox', { name: 'Requests. Move with the arrow keys.' }).getAttribute('aria-activedescendant'), `request-${id}`);

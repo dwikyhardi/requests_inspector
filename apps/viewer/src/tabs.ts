@@ -5,12 +5,10 @@ import { decodeExactly, lastWhere, Lines } from './lines.ts';
 import type { Entry } from './model.ts';
 import { labelOf } from './words.ts';
 
-/** One tab of the details. */
 export interface DetailsTab { title: string; sections: Section[]; emptyNote: string }
 
 export const isNothing = (json: string) => json === 'null' || json === '{}' || json === '""';
 
-/** The tabs for the `parts` of `entry`. */
 export function tabsOf(entry: Entry, parts: readonly string[], isRaw = false): DetailsTab[] {
   const [headers = 'null', query = 'null', body = 'null', variables = 'null', responseHeaders = 'null', response = 'null'] = parts;
 
@@ -23,14 +21,14 @@ export function tabsOf(entry: Entry, parts: readonly string[], isRaw = false): D
   };
 
   const headerSection = (title: string, json: string) => {
-    const values = isNothing(json) ? null : decodeExactly(json);
+    const values = decodeExactly(json);
     if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length) return Section.note(title, 'None');
     // `fromEntries` also keeps a header named `__proto__` as a header.
     const texts = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : String(value)]));
     return Section.readable(title, Lines.json(JSON.stringify(texts)), false);
   };
 
-  const document = entry.operation === null || formOf(body) ? null : graphqlOf(body);
+  const document = entry.operation === null ? null : graphqlOf(body);
 
   return [
     {
@@ -63,7 +61,7 @@ function graphqlOf(body: string) {
 
 /** Form data as an object. A name can be in it more than once, so this is not made from a map. */
 const formAsJson = ({ fields, files }: Form) =>
-  `{${[...fields.map(([name, value]) => `${JSON.stringify(`${name}`)}:${JSON.stringify(`${value}`)}`), ...files.map((file) => `${JSON.stringify(`${file[0]}`)}:${JSON.stringify(describeFile(file))}`)].join(',')}}`;
+  `{${[...fields.map(([name, value]) => `${JSON.stringify(name)}:${JSON.stringify(value)}`), ...files.map((file) => `${JSON.stringify(file[0])}:${JSON.stringify(describeFile(file))}`)].join(',')}}`;
 
 const describeFile = ([, name, bytes]: Form['files'][number]) => `File ${name ?? 'without a name'}, ${formatBytes(bytes)}`;
 
@@ -87,11 +85,8 @@ export function linesOf(json: string): Lines {
   return Lines.plain(text);
 }
 
-// Sections ------------------------------------------------------------------------------------------
-
 /** One block of text in the details: exactly as it is, or readable as labels and values. */
 export class Section {
-  /** Null when there is only one section. */
   readonly title: string | null;
   readonly lines: Lines;
   readonly isReadable: boolean;
@@ -145,8 +140,6 @@ export class Section {
     return layout && layout.width === width && layout.metrics === metrics ? layout : (this.#layout = new RowLayout(this, width, metrics));
   }
 }
-
-// Rows ----------------------------------------------------------------------------------------------
 
 /** The widths of characters, in pixels. */
 export interface Metrics {
@@ -207,13 +200,13 @@ class Wrapped {
   /** One row, without the line break at its end. */
   row(index: number) {
     if (index >= this.starts.length) return '';
-    const row = this.text.slice(this.starts[index], this.starts[index + 1] ?? this.text.length);
+    const row = this.text.slice(this.starts[index], this.starts[index + 1]);
     return row.endsWith('\n') ? row.slice(0, -1) : row;
   }
 }
 
 /** What one row shows. */
-export interface Row {
+interface Row {
   line: number;
   /** Which row of its line this is. */
   part: number;
@@ -267,7 +260,7 @@ export class RowLayout {
   get valueWidth() { return Math.max(40, this.width - this.labelWidth - 14); }
   get height() { return this.#rowCount * this.rowHeight + 2 * this.padding * this.#lines.length; }
 
-  get #hasOuterBlock() { return this.#text.length > 0 && this.#text.opensBlock(0); }
+  get #hasOuterBlock() { return this.#text.opensBlock(0); }
 
   /** How far `line` is moved to the right. */
   indentOf(line: number) {
@@ -375,7 +368,6 @@ export class RowLayout {
 
   /** The row with the character at `offset` of the text. Its line must not be folded away. */
   rowOfText(offset: number) {
-    if (!this.#lines.length) return 0;
     const text = this.#text;
     const line = text.lineAt(offset);
     const place = lastWhere(this.#lines.length, (i) => this.#lines[i]! <= line);
@@ -389,7 +381,7 @@ export class RowLayout {
 }
 
 /** The text of a JSON string. */
-export const textOfJson = (json: string): string => (json.includes('\\') ? JSON.parse(json) : json.slice(1, -1));
+const textOfJson = (json: string): string => (json.includes('\\') ? JSON.parse(json) : json.slice(1, -1));
 
 /** The value on `line` as it is shown to read. Numbers stay as they were written. A quiet text is a remark, not the value itself. */
 export function readableValue(lines: Lines, line: number): { text: string; isQuiet: boolean } {
@@ -429,18 +421,16 @@ function firstText(lines: Lines, line: number): string | null {
   return first;
 }
 
-// Search --------------------------------------------------------------------------------------------
-
 /** A match of the search: a place in the text of a section. */
 export interface SectionMatch { section: number; start: number; end: number }
 
-/** All matches of `query`, at most `limit`. */
-export function findMatches(sections: readonly Section[], query: RegExp, limit = 10000): SectionMatch[] {
+/** All matches of `query`, at most 10,000. */
+export function findMatches(sections: readonly Section[], query: RegExp): SectionMatch[] {
   const matches: SectionMatch[] = [];
   for (const [index, section] of sections.entries()) {
     for (const match of section.lines.text.matchAll(query)) {
       matches.push({ section: index, start: match.index, end: match.index + match[0].length });
-      if (matches.length === limit) return matches;
+      if (matches.length === 10_000) return matches;
     }
   }
   return matches;

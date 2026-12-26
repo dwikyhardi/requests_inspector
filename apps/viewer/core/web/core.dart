@@ -76,7 +76,7 @@ class _Matcher {
       );
 }
 
-/// Leaves out a request whose parts are broken, as the old page did.
+/// Leaves out a request whose parts are broken.
 RequestDetails? _details(String summary, String parts) {
   try {
     return detailsOf(jsonDecode(summary) as Map<String, dynamic>, parts);

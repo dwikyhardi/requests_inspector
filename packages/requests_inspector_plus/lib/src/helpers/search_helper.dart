@@ -33,9 +33,4 @@ class SearchMatch {
   final int end;
 
   SearchMatch({required this.start, required this.end});
-
-  int get length => end - start;
-
-  @override
-  String toString() => 'SearchMatch(start: $start, end: $end)';
 }

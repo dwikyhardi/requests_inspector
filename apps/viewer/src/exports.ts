@@ -49,8 +49,8 @@ export async function saveHar(entries: readonly Entry[], what: string, name: str
 
 const bodiesGone = (count: number) => `${count === 1 ? '1 large body' : `${count} large bodies`} could not be got from the phone.`;
 
-/** Asks, gets the large bodies the phones kept, and then saves everything as a session. `onProgress` gets how many are read, and null at the end. */
-export async function saveSession(onProgress: (done: number, count: number) => void = () => {}) {
+/** Asks, gets the large bodies the phones kept, and then saves everything as a session. `onProgress` gets how many are read. */
+export async function saveSession(onProgress: (done: number, count: number) => void) {
   if (!(await confirmSave(`all ${model.entries.length} requests, also the ones the list does not show,`))) return;
   // The viewer keeps what it got, so the file has it.
   const kept = model.entries.filter((entry) => entry.onPhone.length);

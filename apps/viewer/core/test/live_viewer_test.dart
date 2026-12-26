@@ -21,6 +21,36 @@ import 'support.dart';
 
 const secret = 'Bearer real-secret-value';
 
+Matcher refused(String text) => throwsA(
+  isA<LiveViewerException>().having(
+    (e) => e.message,
+    'message',
+    contains(text),
+  ),
+);
+
+Matcher dioError(DioExceptionType type) =>
+    throwsA(isA<DioException>().having((e) => e.type, 'type', type));
+
+LiveViewer pairedViewer(File file, {bool remembersControl = true}) =>
+    LiveViewer(
+      isAllowed: true,
+      onSentAgain: (_) {},
+      pairingFile: file,
+      remembersControl: remembersControl,
+    );
+
+RequestDetails got(String path, Object? body) => RequestDetails(
+  requestMethod: RequestMethod.GET,
+  url: 'https://example.com/$path',
+  responseBody: body,
+);
+
+const app = RequestsInspector(
+  enabled: true,
+  child: MaterialApp(home: Text('The app')),
+);
+
 /// The real phone code, the real server and real encryption. Only the browser
 /// is replaced.
 void main() {
@@ -86,22 +116,34 @@ void main() {
     await allowControl();
   }
 
-  Future<void> pause(
-    Map<String, dynamic> settings, [
-    String name = 'Phone',
-  ]) async {
+  Future<void> pause(Map<String, dynamic> settings) async {
     page.send({
       't': 'pause',
-      'source': page.source(name)['id'],
+      'source': page.source('Phone')['id'],
       'settings': settings,
     });
     await until(
       () =>
-          (page.source(name)['pause'] as Map)['requests'] ==
+          (page.source('Phone')['pause'] as Map)['requests'] ==
               (settings['requests'] ?? false) &&
-          (page.source(name)['pause'] as Map)['responses'] ==
+          (page.source('Phone')['pause'] as Map)['responses'] ==
               (settings['responses'] ?? false),
     );
+  }
+
+  Future<String?> setRules(
+    List<Map<String, dynamic>> rules, [
+    String name = 'Phone',
+  ]) => page.command({
+    't': 'rules',
+    'source': page.source(name)['id'],
+    'items': rules,
+  });
+
+  File newPairingFile() {
+    final folder = Directory.systemTemp.createTempSync('pairing');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    return File('${folder.path}/pairing.json');
   }
 
   RequestDetails details(int number) => RequestDetails(
@@ -178,13 +220,7 @@ void main() {
           (code.substring(20) == '0000' ? '1111' : '0000');
       await expectLater(
         phone.connect(address: '127.0.0.1:${network.port}', code: wrong),
-        throwsA(
-          isA<LiveViewerException>().having(
-            (e) => e.message,
-            'message',
-            contains('4 tries left'),
-          ),
-        ),
+        refused('4 tries left'),
       );
       expect(phone.status, LiveViewerStatus.off);
       expect(page.sources, isEmpty);
@@ -192,16 +228,7 @@ void main() {
 
     test('an expired code is refused', () async {
       now = now.add(Pairing.lifetime);
-      await expectLater(
-        connect(),
-        throwsA(
-          isA<LiveViewerException>().having(
-            (e) => e.message,
-            'message',
-            contains('expired'),
-          ),
-        ),
-      );
+      await expectLater(connect(), refused('expired'));
     });
 
     test('another computer gets nothing, not even a try of the code', () async {
@@ -212,13 +239,7 @@ void main() {
           address: '127.0.0.1:${other.phonePort}',
           code: server.pairing.code,
         ),
-        throwsA(
-          isA<LiveViewerException>().having(
-            (e) => e.message,
-            'message',
-            contains('does not match'),
-          ),
-        ),
+        refused('does not match'),
       );
       expect(other.pairing.triesLeft, Pairing.maxWrongTries);
     });
@@ -424,19 +445,15 @@ void main() {
       for (final tellsPhones in [true, false]) {
         await allowControl();
         expect(
-          await page.command({
-            't': 'rules',
-            'source': page.source('Phone')['id'],
-            'items': [
-              {
-                'id': 'a',
-                'type': 'slow',
-                'isOn': true,
-                'milliseconds': 1,
-                'match': {'address': '*'},
-              },
-            ],
-          }),
+          await setRules([
+            {
+              'id': 'a',
+              'type': 'slow',
+              'isOn': true,
+              'milliseconds': 1,
+              'match': {'address': '*'},
+            },
+          ]),
           isNull,
         );
         phone.capture(details(1));
@@ -481,15 +498,8 @@ void main() {
     test(
       'the pairing survives a restart, control does not in release',
       () async {
-        final folder = Directory.systemTemp.createTempSync('pairing');
-        addTearDown(() => folder.deleteSync(recursive: true));
-        final file = File('${folder.path}/pairing.json');
-        LiveViewer start() => LiveViewer(
-          isAllowed: true,
-          onSentAgain: (_) {},
-          pairingFile: file,
-          remembersControl: false,
-        );
+        final file = newPairingFile();
+        LiveViewer start() => pairedViewer(file, remembersControl: false);
 
         final first = start();
         await connect(first);
@@ -533,15 +543,8 @@ void main() {
     );
 
     test('in a debug build control survives a restart until it ends', () async {
-      final folder = Directory.systemTemp.createTempSync('pairing');
-      addTearDown(() => folder.deleteSync(recursive: true));
-      final file = File('${folder.path}/pairing.json');
-      LiveViewer start() => LiveViewer(
-        isAllowed: true,
-        onSentAgain: (_) {},
-        pairingFile: file,
-        remembersControl: true,
-      );
+      final file = newPairingFile();
+      LiveViewer start() => pairedViewer(file);
       Map<String, dynamic> saved() =>
           jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       var viewer = start();
@@ -563,13 +566,9 @@ void main() {
       await allowControl(viewer);
       await pause({'requests': true});
       expect(
-        await page.command({
-          't': 'rules',
-          'source': page.source('Phone')['id'],
-          'items': [
-            {'id': 'slow', 'type': 'slow', 'isOn': true, 'match': {}},
-          ],
-        }),
+        await setRules([
+          {'id': 'slow', 'type': 'slow', 'isOn': true, 'match': {}},
+        ]),
         isNull,
       );
       await restart();
@@ -620,24 +619,15 @@ void main() {
     });
 
     test('a release build ignores control saved by a debug build', () async {
-      final folder = Directory.systemTemp.createTempSync('pairing');
-      addTearDown(() => folder.deleteSync(recursive: true));
-      final file = File('${folder.path}/pairing.json');
-      LiveViewer start({required bool isDebug}) => LiveViewer(
-        isAllowed: true,
-        onSentAgain: (_) {},
-        pairingFile: file,
-        remembersControl: isDebug,
-      );
-
-      final debug = start(isDebug: true);
+      final file = newPairingFile();
+      final debug = pairedViewer(file);
       await connect(debug);
       await allowControl(debug);
       debug.dispose();
       expect(jsonDecode(file.readAsStringSync())['control'], isTrue);
       await until(() => page.source('Phone')['isOnline'] == false);
 
-      final release = start(isDebug: false);
+      final release = pairedViewer(file, remembersControl: false);
       addTearDown(release.dispose);
       await until(() => release.isConnected);
       expect(release.allowsControl, isFalse);
@@ -655,13 +645,7 @@ void main() {
 
       final bodies = [for (var i = 0; i < 3; i++) _Encoded()];
       for (final (i, body) in bodies.indexed) {
-        phone.capture(
-          RequestDetails(
-            requestMethod: RequestMethod.GET,
-            url: 'https://example.com/${i + 2}',
-            responseBody: body,
-          ),
-        );
+        phone.capture(got('${i + 2}', body));
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(bodies.where((body) => body.isEncoded), isEmpty);
@@ -750,13 +734,7 @@ void main() {
       await page.close();
       await until(() => !viewer.isSending);
       for (var i = 1; i <= 10; i++) {
-        viewer.capture(
-          RequestDetails(
-            requestMethod: RequestMethod.GET,
-            url: 'https://example.com/$i',
-            responseBody: 'x' * (300 * 1024),
-          ),
-        );
+        viewer.capture(got('$i', 'x' * (300 * 1024)));
       }
       await until(() => viewer.droppedCount == 7);
       expect(viewer.waitingCount, 3);
@@ -908,9 +886,7 @@ void main() {
     test(
       'of the app before a restart are not mixed up with new ones',
       () async {
-        final folder = Directory.systemTemp.createTempSync('pairing');
-        addTearDown(() => folder.deleteSync(recursive: true));
-        final file = File('${folder.path}/pairing.json');
+        final file = newPairingFile();
         LiveViewer start() =>
             LiveViewer(isAllowed: true, onSentAgain: (_) {}, pairingFile: file);
         // The inspector's list keeps them, so that the phone still has them.
@@ -1000,26 +976,10 @@ void main() {
         for (var i = 0; i < 50000; i++)
           {'id': i, 'name': 'Item $i', 'text': 'x' * 70},
       ];
+      inspector.addNewRequest(got('5mb', items));
+      inspector.addNewRequest(got('text', 'y' * (11 * 1024 * 1024)));
       inspector.addNewRequest(
-        RequestDetails(
-          requestMethod: RequestMethod.GET,
-          url: 'https://example.com/5mb',
-          responseBody: items,
-        ),
-      );
-      inspector.addNewRequest(
-        RequestDetails(
-          requestMethod: RequestMethod.GET,
-          url: 'https://example.com/text',
-          responseBody: 'y' * (11 * 1024 * 1024),
-        ),
-      );
-      inspector.addNewRequest(
-        RequestDetails(
-          requestMethod: RequestMethod.GET,
-          url: 'https://example.com/list',
-          responseBody: [for (var i = 0; i < 3; i++) ...items],
-        ),
+        got('list', [for (var i = 0; i < 3; i++) ...items]),
       );
       await until(() => page.entries.length == 3);
       final [full, text, list] = page.entries.values.toList();
@@ -1048,20 +1008,8 @@ void main() {
             responseBody: Stream<int>.empty(),
           ),
         )
-        ..capture(
-          RequestDetails(
-            requestMethod: RequestMethod.GET,
-            url: 'https://example.com/binary',
-            responseBody: utf8.encode('binary'),
-          ),
-        )
-        ..capture(
-          RequestDetails(
-            requestMethod: RequestMethod.GET,
-            url: 'https://example.com/broken',
-            responseBody: _Broken(),
-          ),
-        )
+        ..capture(got('binary', utf8.encode('binary')))
+        ..capture(got('broken', _Broken()))
         ..capture(details(1));
       await until(() => page.entries.length == 4);
       final ids = page.entries.keys.toList();
@@ -1081,6 +1029,18 @@ void main() {
     });
   });
 
+  final graphql = gql.Request(
+    operation: gql.Operation(
+      document: gql.gql(r'query GetUser($token: ID!) { user { name } }'),
+      operationName: 'GetUser',
+    ),
+    variables: const {'token': 'variable-secret', 'page': 2},
+  );
+
+  gql.Link linkTo(String url) => GraphQLInspectorLink(
+    gql.HttpLink(url, defaultHeaders: {'authorization': secret}),
+  );
+
   group('run again', () {
     test('is off until the person allows it on the phone', () async {
       await connect();
@@ -1095,8 +1055,7 @@ void main() {
     });
 
     test('sends the real value, and the computer never sees it', () async {
-      await connect();
-      await allowControl();
+      await start();
       await dio.post(
         '/pay?token=url-secret',
         data: {'amount': 5, 'password': 'body-secret'},
@@ -1129,8 +1088,7 @@ void main() {
     test(
       'with changes keeps the real value of untouched masked fields',
       () async {
-        await connect();
-        await allowControl();
+        await start();
         await dio.post(
           '/pay',
           data: {
@@ -1165,8 +1123,7 @@ void main() {
     );
 
     test('never sends a mask, or a real value to another server', () async {
-      await connect();
-      await allowControl();
+      await start();
       await dio.post('/pay', data: {'amount': 5, 'password': 'x'});
       await until(() => page.entries.isNotEmpty);
       final id = page.entries.keys.single;
@@ -1193,8 +1150,7 @@ void main() {
     });
 
     test('a saved session keeps the link to the original', () async {
-      await connect();
-      await allowControl();
+      await start();
       await dio.get('/a');
       await until(() => page.entries.isNotEmpty);
       await page.command({'t': 'send', 'id': page.entries.keys.single});
@@ -1207,8 +1163,7 @@ void main() {
     });
 
     test('a request the app added itself can only be viewed', () async {
-      await connect();
-      await allowControl();
+      await start();
       inspector.addNewRequest(details(1));
       await until(() => page.entries.isNotEmpty);
       final entry = page.entries.values.single;
@@ -1220,8 +1175,7 @@ void main() {
     });
 
     test('GraphQL variables can be changed on their own', () async {
-      await connect();
-      await allowControl();
+      await start();
       await dio.post(
         '/graphql',
         data: {
@@ -1250,8 +1204,7 @@ void main() {
     test(
       'a server that can not be reached is shown as a failed request',
       () async {
-        await connect();
-        await allowControl();
+        await start();
         await dio.get('/a');
         await until(() => page.entries.isNotEmpty);
         await api.close();
@@ -1265,8 +1218,7 @@ void main() {
     );
 
     test('an offline phone gets nothing later', () async {
-      await connect();
-      await allowControl();
+      await start();
       await dio.get('/a');
       await until(() => page.entries.isNotEmpty && phone.waitingCount == 0);
       network.cut();
@@ -1295,27 +1247,9 @@ void main() {
     test(
       'works for the GraphQL link, with its own headers and variables',
       () async {
-        await connect();
-        await allowControl();
-        final link = GraphQLInspectorLink(
-          gql.HttpLink(
-            '${api.url}/graphql',
-            defaultHeaders: {'authorization': secret},
-          ),
-        );
-        await link
-            .request(
-              gql.Request(
-                operation: gql.Operation(
-                  document: gql.gql(
-                    r'query GetUser($id: ID!) { user(id: $id) { name } }',
-                  ),
-                  operationName: 'GetUser',
-                ),
-                variables: const {'id': 7},
-              ),
-            )
-            .first;
+        await start();
+        final link = linkTo('${api.url}/graphql');
+        await link.request(graphql).first;
         await until(() => page.entries.isNotEmpty);
         final entry = page.entries.values.single;
         expect(entry['operation'], 'GetUser');
@@ -1553,7 +1487,6 @@ void main() {
       expect(phone.pausedCount, 0);
       await until(() => !phone.pausesRequests);
       phone.addListener(count);
-      // Before, each of these waited a minute for nobody.
       await Future.wait([for (var i = 0; i < 3; i++) dio.get('/unwatched')]);
       phone.removeListener(count);
       expect(mostPaused, 0);
@@ -1668,26 +1601,11 @@ void main() {
     ...more,
   };
 
-  Future<String?> setRules(
-    List<Map<String, dynamic>> rules, [
-    String name = 'Phone',
-  ]) => page.command({
-    't': 'rules',
-    'source': page.source(name)['id'],
-    'items': rules,
-  });
-
-  final graphql = gql.Request(
-    operation: gql.Operation(
-      document: gql.gql(r'query GetUser($token: ID!) { user { name } }'),
-      operationName: 'GetUser',
-    ),
-    variables: const {'token': 'variable-secret', 'page': 2},
-  );
-
-  gql.Link linkTo(String url) => GraphQLInspectorLink(
-    gql.HttpLink(url, defaultHeaders: {'authorization': secret}),
-  );
+  Future<int> timeOf(Future<Object?> Function() action) async {
+    final watch = Stopwatch()..start();
+    await action();
+    return watch.elapsedMilliseconds;
+  }
 
   group('faked responses', () {
     test('a matching request never reaches the server', () async {
@@ -1754,35 +1672,18 @@ void main() {
       await setRules([
         fake('a', more: {'delay': 300}),
       ]);
-      final watch = Stopwatch()..start();
-      await dio.get('/a');
-      expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(295));
+      expect(await timeOf(() => dio.get('/a')), greaterThanOrEqualTo(295));
 
       final token = CancelToken();
       final answer = dio.get('/a', cancelToken: token);
       token.cancel();
-      await expectLater(
-        answer,
-        throwsA(
-          isA<DioException>().having(
-            (e) => e.type,
-            'type',
-            DioExceptionType.cancel,
-          ),
-        ),
-      );
+      await expectLater(answer, dioError(DioExceptionType.cancel));
       await expectLater(
         dio.get(
           '/a',
           options: Options(receiveTimeout: const Duration(milliseconds: 50)),
         ),
-        throwsA(
-          isA<DioException>().having(
-            (e) => e.type,
-            'type',
-            DioExceptionType.receiveTimeout,
-          ),
-        ),
+        dioError(DioExceptionType.receiveTimeout),
       );
     });
 
@@ -2020,12 +1921,7 @@ void main() {
     testWidgets('the label can be moved and hidden, but not while something is '
         'changed', (tester) async {
       await tester.runAsync(start);
-      await tester.pumpWidget(
-        const RequestsInspector(
-          enabled: true,
-          child: MaterialApp(home: Text('The app')),
-        ),
-      );
+      await tester.pumpWidget(app);
       final label = find.text('Live on Test computer');
       final before = tester.getTopLeft(label);
       await tester.timedDrag(
@@ -2091,12 +1987,7 @@ void main() {
       }
 
       await tester.runAsync(connect);
-      await tester.pumpWidget(
-        const RequestsInspector(
-          enabled: true,
-          child: MaterialApp(home: Text('The app')),
-        ),
-      );
+      await tester.pumpWidget(app);
       inspector.showLiveViewer();
       await tester.pumpAndSettle();
       await tapAndWait('Disconnect', () => !phone.isConnected);
@@ -2136,12 +2027,7 @@ void main() {
         await setRules([fake('a', address: '*/users'), fake('b')]);
         await dio.get('/users');
       });
-      await tester.pumpWidget(
-        const RequestsInspector(
-          enabled: true,
-          child: MaterialApp(home: Text('The app')),
-        ),
-      );
+      await tester.pumpWidget(app);
       expect(find.text('Changed by Test computer'), findsOneWidget);
       inspector.showInspector();
       await tester.pump();
@@ -2454,9 +2340,7 @@ void main() {
 
     test('works for the GraphQL link and for requests sent again', () async {
       await start();
-      await setRules([redirect()]);
       final link = linkTo('${api.url}/v1/graphql');
-      other.redirects.clear();
       await setRules([
         redirect({'to': other.url}),
       ]);
@@ -2490,7 +2374,6 @@ void main() {
       expect(api.received, isEmpty);
       await until(() => page.entries.isNotEmpty);
       expect(page.entries.values.single['status'], 0);
-      other = await TestApi.start();
     });
   });
 
@@ -2502,12 +2385,6 @@ void main() {
       'match': {'address': '*/slow*'},
       ...more,
     };
-
-    Future<int> timeOf(Future<Object?> Function() action) async {
-      final watch = Stopwatch()..start();
-      await action();
-      return watch.elapsedMilliseconds;
-    }
 
     test('adds a delay for matching requests only', () async {
       await start();

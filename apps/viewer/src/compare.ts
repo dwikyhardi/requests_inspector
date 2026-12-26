@@ -1,4 +1,3 @@
-// What is different between two requests.
 import { decodeExactly, Lines } from './lines.ts';
 import type { Entry } from './model.ts';
 
@@ -182,13 +181,12 @@ function valueOf(lines: Lines, line: number): string {
   const start = lines.startOf(line) + lines.lengthOf(line) - value.length;
   const last = lines.opensBlock(line) ? lines.closingLine(line) : line;
   let end = lines.startOf(last) + lines.lengthOf(last);
-  if (line > 0 && lines.text.charCodeAt(end - 1) === 0x2c) end--;
+  if (lines.text.charCodeAt(end - 1) === 0x2c) end--;
   return lines.text.slice(start, end).trimEnd();
 }
 
 function itemsOf(lines: Lines, line: number): number[] {
   const items: number[] = [];
-  if (!lines.opensBlock(line)) return items;
   for (let i = line + 1; i < lines.closingLine(line); i = lines.opensBlock(i) ? lines.closingLine(i) + 1 : i + 1) items.push(i);
   return items;
 }

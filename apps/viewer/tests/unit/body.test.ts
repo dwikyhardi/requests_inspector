@@ -1,4 +1,4 @@
-// The logic of the old body_view_test.dart. What is drawn is checked in tests/browser/details.test.ts.
+// What is drawn is checked in tests/browser/details.test.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Lines } from '../../src/lines.ts';

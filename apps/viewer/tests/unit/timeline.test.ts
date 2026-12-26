@@ -1,13 +1,12 @@
-// The lanes of the timeline, as the old timeline.dart made them.
+// The lanes of the timeline.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Lane, Lanes } from '../../src/lanes.ts';
 import { Entry, type EntryJson } from '../../src/model.ts';
+import { json } from './entry.ts';
 
-const entry = (id: number, path: string, sentAt: number, change: Partial<EntryJson> = {}) => new Entry({
-  id, source: 'a', method: 'GET', url: `https://one.example/${path}`, query: '', name: '', operation: null, status: 200, duration: 100,
-  sentAt, requestSize: 0, responseSize: 0, viewOnly: null, hasErrors: false, labels: [], cut: [], againOf: null, ...change,
-});
+const entry = (id: number, path: string, sentAt: number, change: Partial<EntryJson> = {}) =>
+  new Entry(json({ id, method: 'GET', url: `https://one.example/${path}`, duration: 100, sentAt, ...change }));
 const ids = (entries: readonly Entry[]) => entries.map((entry) => entry.id);
 
 test('a slow request that arrives late goes before the ones sent after it', () => {

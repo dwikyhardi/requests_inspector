@@ -1,5 +1,6 @@
-import type { Backend } from './backend.ts';
+import type { WebBackend } from './backend.ts';
 import { urlOf } from './format.ts';
+import { lastWhere } from './lines.ts';
 import { Rule, type RuleJson } from './rules.ts';
 import { areaOf, nameOf, problemOf, resultOf, type Result } from './words.ts';
 
@@ -91,7 +92,6 @@ export class PausedEntry extends Entry {
   get key() { return this.json.key!; }
   get isResponse() { return this.json.isResponse!; }
   get expiresAt() { return this.json.expiresAt!; }
-  override get result(): Result { return { kind: 'waiting', text: 'Waiting', details: 'Waiting' }; }
 }
 
 export interface Pause { requests?: boolean; responses?: boolean; method?: string | null; url?: string; status?: number | null }
@@ -100,7 +100,6 @@ export interface Pause { requests?: boolean; responses?: boolean; method?: strin
 export interface Source {
   readonly id: string;
   readonly name: string;
-  readonly platform: string;
   readonly isPhone: boolean;
   readonly isOnline: boolean;
   /** "Control from computer" is on. */
@@ -169,9 +168,6 @@ export interface Answer { error: string | null; data?: unknown }
 /** Changed parts of a request, each as JSON text, so that no number is rounded. */
 export type Edits = Record<string, string>;
 
-/** The address shown as text, and how to change it: the JSON text of these six parts, in this order. */
-export const partNames = ['headers', 'queryParameters', 'requestBody', 'graphqlRequestVars', 'responseHeaders', 'responseBody'] as const;
-
 export const editableMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 type SourceJson = Partial<Omit<Source, 'activeIds' | 'rules' | 'hosts'>> & { id: string; name: string; activeRules?: string[] };
@@ -217,13 +213,13 @@ export class ViewerModel {
   /** New requests are kept aside while the list is paused. */
   waiting: readonly Entry[] = [];
 
-  #backend: Backend;
+  #backend: WebBackend;
   #listeners = new Set<() => void>();
   #lastId = 0;
   #commands = new Map<string, (answer: Answer) => void>();
   #lastCommand = 0;
 
-  constructor(backend: Backend) {
+  constructor(backend: WebBackend) {
     this.#backend = backend;
     try {
       const { pinned = [], hidden = [] } = JSON.parse(backend.loadSettings() ?? '{}');
@@ -241,8 +237,6 @@ export class ViewerModel {
   };
   #notify() { for (const listener of this.#listeners) listener(); }
 
-  // What to show ------------------------------------------------------------------------------------
-
   setFilter(change: Partial<Filter>) {
     this.filter = { ...this.filter, ...change, ...(change.text !== undefined && { text: change.text.trim().toLowerCase() }) };
     this.#updateShown();
@@ -259,7 +253,7 @@ export class ViewerModel {
   #isShown(entry: Entry) {
     const { source, host, only } = this.scope;
     return (source === undefined || source === entry.source) &&
-      (host === undefined ? !this.hiddenHosts.size || !this.hiddenHosts.has(entry.host) : host === entry.host) &&
+      (host === undefined ? !this.hiddenHosts.has(entry.host) : host === entry.host) &&
       (!only || isOnly[only](entry)) &&
       fits(this.filter, entry);
   }
@@ -298,7 +292,6 @@ export class ViewerModel {
   }
 
   select(entry: Entry | null) {
-    if (this.selected === entry) return;
     this.selected = entry;
     this.#notify();
   }
@@ -318,15 +311,8 @@ export class ViewerModel {
 
   /** The place of a request in `shown`, or -1. */
   indexInShown(id: number) {
-    let low = 0, high = this.shown.length - 1;
-    while (low <= high) {
-      const middle = (low + high) >> 1;
-      const other = this.shown[middle]!.id;
-      if (other === id) return middle;
-      if (other < id) low = middle + 1;
-      else high = middle - 1;
-    }
-    return -1;
+    const at = lastWhere(this.shown.length, (i) => this.shown[i]!.id <= id);
+    return this.shown[at]?.id === id ? at : -1;
   }
 
   entryWithId(id: number) { return this.entries.find((entry) => entry.id === id) ?? null; }
@@ -347,8 +333,6 @@ export class ViewerModel {
     const source = this.sourceOf(entry);
     return source?.isPhone ? whyNotControl(source) : 'The phone of this request is not connected.';
   }
-
-  // Actions -----------------------------------------------------------------------------------------
 
   clear() {
     this.selected = this.comparing = null;
@@ -379,9 +363,9 @@ export class ViewerModel {
   /** What another server would get from `entry`, without values. */
   previewRedirect(entry: Entry, rule: Rule) { return this.#ask({ t: 'preview', id: entry.id, rule: rule.json }); }
 
-  /** The address with the parts of `entry`: one line of JSON for each of `partNames`. */
+  /** The address with the parts of `entry`: one line of JSON for each of headers, queryParameters, requestBody, graphqlRequestVars, responseHeaders and responseBody. */
   partsUrl(entry: Entry) { return this.#backend.url(partsPath(entry)); }
-  /** The JSON text of each of `partNames`. Throws when `entry` is gone. */
+  /** The JSON text of each of these six parts. Throws when `entry` is gone. */
   async loadParts(entry: Entry): Promise<string[]> { return (await this.#backend.get(partsPath(entry))).split('\n'); }
 
   saveSession() { this.#backend.saveSession(); }
@@ -399,8 +383,6 @@ export class ViewerModel {
       this.#send({ ...message, command });
     });
   }
-
-  // Messages ----------------------------------------------------------------------------------------
 
   #onConnection(isConnected: boolean) {
     this.isConnected = isConnected;
@@ -469,7 +451,7 @@ export class ViewerModel {
   #updateSources(items: SourceJson[]) {
     this.sources = items.map(({ activeRules, ...item }) => ({
       ...(this.sourceWithId(item.id) ?? { rules: [], hosts: new Map(), count: 0, clockOffset: 0 }),
-      platform: '', isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0, unnamedGraphQL: false,
+      isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0, unnamedGraphQL: false,
       ...item,
       activeIds: new Set(activeRules),
     }));

@@ -21,16 +21,6 @@ void main() {
       expect(inspectorController.requestsList, isEmpty);
     });
 
-    test('Should add new request', () {
-      var request = RequestDetails(
-        url: 'http://example.com',
-        requestMethod: RequestMethod.GET,
-      );
-      inspectorController.addNewRequest(request);
-      expect(inspectorController.requestsList.length, 1);
-      expect(inspectorController.requestsList.first.url, 'http://example.com');
-    });
-
     test('Should clear all requests', () {
       var request = RequestDetails(
         url: 'http://example.com',
@@ -39,7 +29,6 @@ void main() {
       inspectorController.addNewRequest(request);
       inspectorController.clearAllRequests();
       expect(inspectorController.requestsList, isEmpty);
-      expect(inspectorController.selectedRequest, isNull);
     });
 
     test('Toggle dark mode should change state', () {

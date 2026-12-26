@@ -1,4 +1,3 @@
-// ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'dart:convert';
 
 import 'enums/requests_methods.dart';
@@ -32,7 +31,7 @@ class RequestDetails {
     this.receivedTime,
   }) {
     this.requestName = requestName ??
-        GraphQLHelper.extractOperationName(requestBody) ??
+        GraphQLHelper.parse(requestBody)?.operationName ??
         _extractName(url);
     this.sentTime = sentTime ?? DateTime.now();
     _id = _generateId();
@@ -141,12 +140,12 @@ class RequestDetails {
         (e) => e.name == map['requestMethod'],
       ),
       url: map['url'] as String,
-      statusCode: map['statusCode'] != null ? map['statusCode'] as int : null,
-      headers: map['headers'] as dynamic,
-      queryParameters: map['queryParameters'] as dynamic,
-      requestBody: map['requestBody'] as dynamic,
-      graphqlRequestVars: map['graphqlRequestVars'] as dynamic,
-      responseBody: map['responseBody'] as dynamic,
+      statusCode: map['statusCode'] as int?,
+      headers: map['headers'],
+      queryParameters: map['queryParameters'],
+      requestBody: map['requestBody'],
+      graphqlRequestVars: map['graphqlRequestVars'],
+      responseBody: map['responseBody'],
       sentTime: DateTime.parse(map['sentTime']),
       receivedTime: map['receivedTime'] != null
           ? DateTime.parse(map['receivedTime'])

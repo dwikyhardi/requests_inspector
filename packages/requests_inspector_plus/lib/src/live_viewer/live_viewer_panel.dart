@@ -178,7 +178,6 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
   }
 
   List<Widget> _buildForm() {
-    final isConnecting = _isConnecting;
     final canReconnect = _viewer.canReconnect;
     return [
       const Text(
@@ -194,7 +193,7 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       const SizedBox(height: 16.0),
       TextField(
         controller: _address,
-        enabled: !isConnecting,
+        enabled: !_isConnecting,
         autocorrect: false,
         keyboardType: TextInputType.url,
         decoration: const InputDecoration(
@@ -211,7 +210,7 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       const SizedBox(height: 12.0),
       TextField(
         controller: _code,
-        enabled: !isConnecting,
+        enabled: !_isConnecting,
         autocorrect: false,
         enableSuggestions: false,
         textCapitalization: TextCapitalization.characters,
@@ -225,7 +224,7 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       const SizedBox(height: 12.0),
       TextField(
         controller: _name,
-        enabled: !isConnecting,
+        enabled: !_isConnecting,
         maxLength: 40,
         decoration: const InputDecoration(
           labelText: 'Name of this phone on the computer (optional)',
@@ -235,8 +234,8 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
       _buildError(),
       ElevatedButton(
         style: _buttonStyle,
-        onPressed: isConnecting ? null : _connect,
-        child: Text(isConnecting ? 'Connecting…' : 'Connect'),
+        onPressed: _isConnecting ? null : _connect,
+        child: Text(_isConnecting ? 'Connecting…' : 'Connect'),
       ),
       if (_isEditing && canReconnect)
         _buildTextButton('Cancel', () => setState(() => _isEditing = false)),
@@ -341,6 +340,11 @@ class _LiveViewerPanelState extends State<LiveViewerPanel> {
 }
 
 const _changedColor = Color(0xFFC77DBB);
+
+const _actionStyle = TextStyle(
+  color: Color(0xFFE0A9D7),
+  fontWeight: FontWeight.bold,
+);
 
 /// Shows on top of the app that its requests go to a computer, or are changed
 /// by it. The person can move it, and hide it while nothing is changed.
@@ -471,13 +475,7 @@ class _LiveViewerChipState extends State<LiveViewerChip> {
             _ChipButton(
               onTap: viewer.turnOffRules,
               padding: const EdgeInsets.fromLTRB(6, 12, 14, 12),
-              child: const Text(
-                'Turn off',
-                style: TextStyle(
-                  color: Color(0xFFE0A9D7),
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              child: const Text('Turn off', style: _actionStyle),
             )
           else if (!isChanging)
             _ChipButton(
@@ -543,13 +541,7 @@ class _RulesNotice extends StatelessWidget {
         _ChipButton(
           onTap: onClose,
           padding: const EdgeInsets.fromLTRB(6, 12, 14, 12),
-          child: const Text(
-            'OK',
-            style: TextStyle(
-              color: Color(0xFFE0A9D7),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          child: const Text('OK', style: _actionStyle),
         ),
       ],
     ),

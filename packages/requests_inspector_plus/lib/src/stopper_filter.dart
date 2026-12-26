@@ -3,11 +3,7 @@ import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/request_details.dart';
 import 'package:requests_inspector_plus/src/response_details.dart';
 
-abstract class StopperFilter {
-  bool shouldStop(dynamic details);
-}
-
-class RequestStopperFilter implements StopperFilter {
+class RequestStopperFilter {
   const RequestStopperFilter({
     this.requestMethod,
     this.urlPattern,
@@ -16,27 +12,19 @@ class RequestStopperFilter implements StopperFilter {
   final RequestMethod? requestMethod;
   final String? urlPattern;
 
-  @override
-  bool shouldStop(dynamic details) {
-    if (details is! RequestDetails) return false;
-
-    // If method filter is set, check it
+  bool shouldStop(RequestDetails details) {
     if (requestMethod != null && details.methodName != requestMethod!.name) {
       return false;
     }
 
-    // If URL filter is set, check it
-    if (urlPattern != null &&
-        urlPattern!.trim().isNotEmpty &&
-        !details.url.toLowerCase().contains(urlPattern!.trim().toLowerCase())) {
-      return false;
-    }
-
-    return true;
+    return _urlContains(details.url, urlPattern);
   }
 }
 
-class ResponseStopperFilter implements StopperFilter {
+bool _urlContains(String url, String? pattern) =>
+    pattern == null || url.toLowerCase().contains(pattern.trim().toLowerCase());
+
+class ResponseStopperFilter {
   const ResponseStopperFilter({
     this.statusCode,
     this.urlPattern,
@@ -45,22 +33,11 @@ class ResponseStopperFilter implements StopperFilter {
   final int? statusCode;
   final String? urlPattern;
 
-  @override
-  bool shouldStop(dynamic details) {
-    if (details is! ResponseDetails) return false;
-
-    // If status code filter is set, check it
+  bool shouldStop(ResponseDetails details) {
     if (statusCode != null && details.statusCode != statusCode) {
       return false;
     }
 
-    // If URL filter is set, check it
-    if (urlPattern != null &&
-        urlPattern!.trim().isNotEmpty &&
-        !details.url.toLowerCase().contains(urlPattern!.trim().toLowerCase())) {
-      return false;
-    }
-
-    return true;
+    return _urlContains(details.url, urlPattern);
   }
 }

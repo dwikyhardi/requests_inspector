@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entry, type EntryJson } from '../../src/model.ts';
 import { areaOf, labelOf, nameOf, resultOf } from '../../src/words.ts';
+import { json } from './entry.ts';
 
-const entry = (method: string, path: string, change: Partial<EntryJson> = {}) => new Entry({
-  id: 1, source: 'a', method, url: `https://api.example${path}`, query: '', name: '', operation: null, status: 200, duration: 100,
-  sentAt: 0, requestSize: 0, responseSize: 0, viewOnly: null, hasErrors: false, labels: [], cut: [], againOf: null, ...change,
-});
+const entry = (method: string, path: string, change: Partial<EntryJson> = {}) =>
+  new Entry(json({ method, url: `https://api.example${path}`, duration: 100, ...change }));
 
 test('the name of a request comes from the method and the path', () => {
   for (const [method, path, name] of [

@@ -12,8 +12,7 @@ List<String> qrRows(String text) {
   ];
 }
 
-/// Draws [rows] with half blocks, light on dark text colors, with the quiet
-/// border a scanner needs.
+/// Draws [rows] with half blocks and the quiet border a scanner needs.
 String qrText(List<String> rows) {
   final width = rows.length + 4;
   final padded = [

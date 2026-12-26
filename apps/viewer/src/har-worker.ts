@@ -8,7 +8,7 @@ export type HarProgress = number | { file: Blob; missing: number } | null;
 const scope = self as unknown as { onmessage: (event: MessageEvent<HarJob>) => void; postMessage(message: HarProgress): void };
 const atOnce = 50;
 /** What the file says instead of a body the phone no longer had, or did not send in time. */
-export const goneBody = JSON.stringify('<not available: the phone did not send this body>');
+const goneBody = JSON.stringify('<not available: the phone did not send this body>');
 const partNames = ['headers', 'queryParameters', 'requestBody', 'graphqlRequestVars', 'responseHeaders', 'responseBody'];
 
 scope.onmessage = async ({ data: { entries, urls } }) => {

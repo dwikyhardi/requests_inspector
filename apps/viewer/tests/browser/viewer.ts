@@ -1,28 +1,26 @@
 // Opens the built page in real Chrome. The files come from the real server of the viewer
 // (packages/requests_inspector_viewer/tool/serve_page.dart), with its headers and security. Only the
-// socket to the command and the parts of requests are made up here, like FakeBackend before.
+// socket to the command and the parts of requests are made up here.
+import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after } from 'node:test';
 import { createInterface } from 'node:readline';
-import { chromium, type Browser, type ConsoleMessage, type Page, type WebSocketRoute } from 'playwright-core';
+import { chromium, type Browser, type ConsoleMessage, type Locator, type Page, type WebSocketRoute } from 'playwright-core';
 
 const app = join(import.meta.dirname, '../..');
 const viewerPackage = join(app, '../../packages/requests_inspector_viewer');
 
 type Json = Record<string, unknown>;
 
-export const source = (id: string, { name = id, control = true, isOnline = true, isPhone = true }: { name?: string; control?: boolean; isOnline?: boolean; isPhone?: boolean } = {}) =>
-  ({ id, name, platform: 'ios', isPhone, isOnline, control, pause: {}, dropped: 0 });
-
-/** Midnight of 1 January 2026 on this computer. */
-export const start2026 = new Date(2026, 0, 1).getTime();
+export const source = (id: string, { name = id, control = true, isOnline = true }: { name?: string; control?: boolean; isOnline?: boolean } = {}) =>
+  ({ id, name, platform: 'ios', isPhone: true, isOnline, control, pause: {}, dropped: 0 });
 
 export const entry = (id: number, change: Json = {}): Json => ({
   id, source: 'a', method: 'GET', url: `https://one.example/items/${id}`, query: '', name: '', operation: null, status: 200,
-  duration: 12, hasErrors: false, sentAt: start2026, requestSize: 10, responseSize: 2000, viewOnly: null, labels: [], cut: [], againOf: null,
+  duration: 12, hasErrors: false, sentAt: new Date(2026, 0, 1).getTime(), requestSize: 10, responseSize: 2000, viewOnly: null, labels: [], cut: [], againOf: null,
   ...change,
 });
 
@@ -36,7 +34,7 @@ export const defaultParts = [
   '{"items":[{"id":1,"text":"needle"},{"id":2}]}',
 ];
 
-/** The 30 requests of two phones that most tests start with, as in the old tests. */
+/** The 30 requests of two phones that most tests start with. */
 export const someEntries = (count = 30) => Array.from({ length: count }, (_, at) => {
   const i = at + 1;
   return entry(i, {
@@ -79,27 +77,24 @@ export interface Options {
   entries?: Json[];
   /** Larger text in the browser, such as 1.5. */
   textScale?: number;
-  /** What `localStorage` holds for the page, such as pinned domains. */
-  settings?: string;
   /** Errors on the console that the test expects. */
   expectedErrors?: RegExp;
 }
 
 /** Opens the page with `sources` and `entries`, by default two phones and 30 requests. */
-export async function openViewer({ width = 1440, height = 900, sources = [source('a', { name: 'Phone A' }), source('b', { name: 'Phone B' })], entries = someEntries(), textScale = 1, settings, expectedErrors }: Options = {}): Promise<Viewer> {
+export async function openViewer({ width = 1440, height = 900, sources = [source('a', { name: 'Phone A' }), source('b', { name: 'Phone B' })], entries = someEntries(), textScale = 1, expectedErrors }: Options = {}): Promise<Viewer> {
   const [url, browser] = await Promise.all([pageUrl(), launch()]);
-  const pageAddress = url;
   const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(error.message));
-  // The parts of a request that is no longer there answer 404, which the browser reports too.
+  // The parts of a request that are gone or late answer 404, 410 or 504, which the browser reports too.
   const isGone = (message: ConsoleMessage) => /status of (404|410|504)/.test(message.text()) && /\/api\/(requests|paused)\//.test(message.location().url);
   // The page may load nothing from anywhere else.
   page.on('request', (request) => {
-    const url = new URL(request.url());
-    if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== new URL(pageAddress).origin) problems.push(`Loaded ${url.origin}`);
+    const { protocol, origin } = new URL(request.url());
+    if (!['data:', 'blob:'].includes(protocol) && origin !== new URL(url).origin) problems.push(`Loaded ${origin}`);
   });
   page.on('console', (message) => message.type() === 'error' && !isGone(message) && !expectedErrors?.test(message.text()) && problems.push(message.text()));
   after(() => {
@@ -143,7 +138,6 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
     const parts = viewer.parts.has(path) ? viewer.parts.get(path) : defaultParts;
     return parts === null ? route.fulfill({ status: 404 }) : route.fulfill({ status: viewer.gone.has(path) ? 410 : viewer.late.has(path) ? 504 : 200, body: parts!.join('\n') });
   });
-  if (settings !== undefined) await page.addInitScript((value) => localStorage.setItem('requests_inspector_viewer', value), settings);
   // The script runs before the page has its <html> element.
   if (textScale !== 1) await page.addInitScript((scale) => new MutationObserver((_, observer) => {
     if (!document.documentElement) return;
@@ -161,21 +155,42 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
   return viewer;
 }
 
+/** Opens the request `steps` rows down from the newest, with the keys of the list. */
+export async function choose({ page, frame }: Viewer, steps = 1) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowDown');
+  await frame();
+}
+
+/** Waits until `check` is true. */
+export async function until(page: Page, check: () => boolean | Promise<boolean>, what: string) {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await page.waitForTimeout(50);
+  }
+  assert.fail(`Waited in vain for ${what}`);
+}
+
+/** Whether `item` is completely in view in `container`. */
+export async function isInView(container: Locator, item: Locator) {
+  const view = (await container.boundingBox())!;
+  const box = await item.boundingBox();
+  return box !== null && box.y >= view.y - 0.5 && box.y + box.height <= view.y + view.height + 0.5;
+}
+
 /** What the file needs closed at its end. An `after` inside a test would run after that test already. */
 const cleanups: (() => unknown)[] = [];
 after(() => Promise.all(cleanups.map((cleanup) => cleanup())));
 
-let built: Promise<string> | undefined;
 /** Builds the page once for each test file, in its own folder, so that several can run at once. */
-function build() {
-  return (built ??= (async () => {
-    if (!existsSync(join(app, 'src/generated/core.js'))) throw new Error('Compile the Dart code first: npm run core');
-    const folder = mkdtempSync(join(tmpdir(), 'viewer-page-'));
-    cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
-    const result = spawnSync('npx', ['vite', 'build', '--outDir', folder, '--emptyOutDir', '--logLevel', 'error'], { cwd: app, encoding: 'utf8' });
-    if (result.status !== 0) throw new Error(`The page did not build:\n${result.stderr}`);
-    return folder;
-  })());
+async function build() {
+  if (!existsSync(join(app, 'src/generated/core.js'))) throw new Error('Compile the Dart code first: npm run core');
+  const folder = mkdtempSync(join(tmpdir(), 'viewer-page-'));
+  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  const result = spawnSync('npx', ['vite', 'build', '--outDir', folder, '--emptyOutDir', '--logLevel', 'error'], { cwd: app, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`The page did not build:\n${result.stderr}`);
+  return folder;
 }
 
 let server: Promise<string> | undefined;

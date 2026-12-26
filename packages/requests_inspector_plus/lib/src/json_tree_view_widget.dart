@@ -29,7 +29,6 @@ class JsonTreeView extends StatelessWidget {
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: _buildNode(
-          context,
           data,
           currentOffset: matchIndexOffset,
           isRoot: true,
@@ -39,7 +38,6 @@ class JsonTreeView extends StatelessWidget {
   }
 
   Widget _buildNode(
-    BuildContext context,
     dynamic node, {
     String? keyName,
     required int currentOffset,
@@ -47,7 +45,6 @@ class JsonTreeView extends StatelessWidget {
   }) {
     if (node is Map<String, dynamic>) {
       return _buildMapNode(
-        context,
         node,
         keyName,
         currentOffset,
@@ -55,7 +52,6 @@ class JsonTreeView extends StatelessWidget {
       );
     } else if (node is List) {
       return _buildListNode(
-        context,
         node,
         keyName,
         currentOffset,
@@ -63,26 +59,24 @@ class JsonTreeView extends StatelessWidget {
       );
     } else if (node is FormData) {
       return _buildFormDataNode(
-        context,
         node,
         keyName,
         currentOffset,
         isRoot: isRoot,
       );
     } else {
-      return _buildLeafNode(context, keyName, node, currentOffset);
+      return _buildLeafNode(keyName, node, currentOffset);
     }
   }
 
   Widget _buildMapNode(
-    BuildContext context,
     Map<String, dynamic> map,
     String? keyName,
     int currentOffset, {
     bool isRoot = false,
   }) {
     if (map.isEmpty) {
-      return _buildLeafNode(context, keyName, '{}', currentOffset);
+      return _buildLeafNode(keyName, '{}', currentOffset);
     }
 
     final children = <Widget>[];
@@ -92,14 +86,14 @@ class JsonTreeView extends StatelessWidget {
     var offset = currentOffset + titleCount;
 
     for (final entry in map.entries) {
-      children.add(_buildNode(context, entry.value,
-          keyName: entry.key, currentOffset: offset));
-      offset += _countMatchesInNode(entry.value, entry.key);
+      children.add(
+          _buildNode(entry.value, keyName: entry.key, currentOffset: offset));
+      offset += countMatches(entry.value, searchQuery, key: entry.key);
     }
 
-    children.add(_buildClosingBracket(context, '} ,'));
+    children.add(_buildClosingBracket('} ,'));
 
-    final totalMatches = _countMatchesInNode(map, keyName);
+    final totalMatches = countMatches(map, searchQuery, key: keyName);
 
     return _CustomExpansionTile(
       titleString: _buildTitleString(keyName),
@@ -115,14 +109,13 @@ class JsonTreeView extends StatelessWidget {
   }
 
   Widget _buildListNode(
-    BuildContext context,
     List list,
     String? keyName,
     int currentOffset, {
     bool isRoot = false,
   }) {
     if (list.isEmpty) {
-      return _buildLeafNode(context, keyName, '[]', currentOffset);
+      return _buildLeafNode(keyName, '[]', currentOffset);
     }
 
     final children = <Widget>[];
@@ -130,13 +123,13 @@ class JsonTreeView extends StatelessWidget {
     var offset = currentOffset + titleCount;
 
     for (final item in list) {
-      children.add(_buildNode(context, item, currentOffset: offset));
-      offset += _countMatchesInNode(item, null);
+      children.add(_buildNode(item, currentOffset: offset));
+      offset += countMatches(item, searchQuery);
     }
 
-    children.add(_buildClosingBracket(context, '] ,'));
+    children.add(_buildClosingBracket('] ,'));
 
-    final totalMatches = _countMatchesInNode(list, keyName);
+    final totalMatches = countMatches(list, searchQuery, key: keyName);
 
     return _CustomExpansionTile(
       titleString: _buildTitleString(keyName),
@@ -152,7 +145,6 @@ class JsonTreeView extends StatelessWidget {
   }
 
   Widget _buildFormDataNode(
-    BuildContext context,
     FormData formData,
     String? keyName,
     int currentOffset, {
@@ -160,7 +152,7 @@ class JsonTreeView extends StatelessWidget {
   }) {
     final length = formData.fields.length + formData.files.length;
     if (length == 0) {
-      return _buildLeafNode(context, keyName, '{}', currentOffset);
+      return _buildLeafNode(keyName, '{}', currentOffset);
     }
 
     final children = <Widget>[];
@@ -168,23 +160,21 @@ class JsonTreeView extends StatelessWidget {
     var offset = currentOffset + titleCount;
 
     for (final field in formData.fields) {
-      children.add(_buildNode(context, field.value,
-          keyName: field.key, currentOffset: offset));
-      offset += _countMatchesInNode(field.value, field.key);
+      children.add(
+          _buildNode(field.value, keyName: field.key, currentOffset: offset));
+      offset += countMatches(field.value, searchQuery, key: field.key);
     }
 
     for (final file in formData.files) {
-      final sizeInMb = file.value.length ~/ 1024;
-      final fileSizeString = '${sizeInMb.toStringAsFixed(1)} kb';
-      final nodeValue = "($fileSizeString) - ${file.value.filename}";
-      children.add(_buildNode(context, nodeValue,
-          keyName: file.key, currentOffset: offset));
-      offset += _countMatchesInNode(nodeValue, file.key);
+      final nodeValue = _fileValue(file.value);
+      children
+          .add(_buildNode(nodeValue, keyName: file.key, currentOffset: offset));
+      offset += countMatches(nodeValue, searchQuery, key: file.key);
     }
 
-    children.add(_buildClosingBracket(context, '} ,'));
+    children.add(_buildClosingBracket('} ,'));
 
-    final totalMatches = _countMatchesInNode(formData, keyName);
+    final totalMatches = countMatches(formData, searchQuery, key: keyName);
 
     return _CustomExpansionTile(
       titleString: _buildTitleString(keyName),
@@ -198,9 +188,6 @@ class JsonTreeView extends StatelessWidget {
       searchQuery: searchQuery,
     );
   }
-
-  int _countMatchesInNode(dynamic node, String? key) =>
-      countMatches(node, searchQuery, key: key);
 
   /// Counts the search matches that this widget will actually render and
   /// highlight for [data] with the given [query].
@@ -238,19 +225,14 @@ class JsonTreeView extends StatelessWidget {
         count += countMatches(field.value, query, key: field.key);
       }
       for (final file in node.files) {
-        final sizeInMb = file.value.length ~/ 1024;
-        final fileSizeString = '${sizeInMb.toStringAsFixed(1)} kb';
-        final nodeValue = "($fileSizeString) - ${file.value.filename}";
+        final nodeValue = _fileValue(file.value);
         count += countMatches(nodeValue, query, key: file.key);
       }
       return count;
     } else {
       // Leaf, including empty collections which are rendered as '{}' / '[]'.
       final leafValue = isEmptyCollection ? (node is List ? '[]' : '{}') : node;
-      final formattedValue =
-          (leafValue is String && leafValue != '{}' && leafValue != '[]')
-              ? '"$leafValue"'
-              : '$leafValue';
+      final formattedValue = _leafText(leafValue);
       final fullText =
           '${key != null ? '"$key" : ' : ''}$formattedValue${key != null ? ',' : ''}';
       return SearchHelper.findMatches(text: fullText, query: query).length;
@@ -268,29 +250,29 @@ class JsonTreeView extends StatelessWidget {
   static String _buildTitleString(String? key) =>
       key != null ? '"$key" : ' : '';
 
-  Widget _buildLeafNode(
-      BuildContext context, String? key, dynamic value, int currentOffset) {
-    String formattedValue;
+  static String _fileValue(MultipartFile file) =>
+      '(${(file.length ~/ 1024).toStringAsFixed(1)} kb) - ${file.filename}';
+
+  static String _leafText(dynamic value) =>
+      (value is String && value != '{}' && value != '[]')
+          ? '"$value"'
+          : '$value';
+
+  Widget _buildLeafNode(String? key, dynamic value, int currentOffset) {
     Color valueColor;
 
     if (value is String && (value == '{}' || value == '[]')) {
-      formattedValue = value;
       valueColor = _isDarkMode ? Colors.white : Colors.black87;
     } else if (value is String) {
-      formattedValue = '"$value"';
       valueColor = _isDarkMode ? Colors.green.shade300 : Colors.green.shade700;
     } else if (value is num) {
-      formattedValue = value.toString();
       valueColor = _isDarkMode ? Colors.blue.shade300 : Colors.blue.shade700;
     } else if (value is bool) {
-      formattedValue = value.toString();
       valueColor =
           _isDarkMode ? Colors.orange.shade300 : Colors.orange.shade700;
     } else if (value == null) {
-      formattedValue = 'null';
       valueColor = _isDarkMode ? Colors.grey.shade400 : Colors.grey.shade600;
     } else {
-      formattedValue = value.toString();
       valueColor = _isDarkMode ? Colors.white : Colors.black87;
     }
 
@@ -307,7 +289,7 @@ class JsonTreeView extends StatelessWidget {
     }
 
     spans.add(TextSpan(
-      text: formattedValue,
+      text: _leafText(value),
       style: TextStyle(
         fontSize: 14,
         color: valueColor,
@@ -336,10 +318,9 @@ class JsonTreeView extends StatelessWidget {
     );
   }
 
-  Widget _buildClosingBracket(BuildContext context, String bracket) {
+  Widget _buildClosingBracket(String bracket) {
     return Padding(
       padding: const EdgeInsets.only(left: 8.0),
-      // Consistent with general indentation
       child: Text(
         bracket,
         style: TextStyle(
@@ -353,10 +334,10 @@ class JsonTreeView extends StatelessWidget {
 }
 
 class _CustomExpansionTile extends StatefulWidget {
-  final String? titleString;
+  final String titleString;
   final List<Widget> children;
   final bool initiallyExpanded;
-  final int? collapsedCount;
+  final int collapsedCount;
   final bool isObject;
   final bool isDarkMode;
 
@@ -367,21 +348,20 @@ class _CustomExpansionTile extends StatefulWidget {
   const _CustomExpansionTile({
     required this.titleString,
     required this.children,
-    this.initiallyExpanded = false,
-    this.collapsedCount,
-    this.isObject = false,
+    required this.initiallyExpanded,
+    required this.collapsedCount,
+    required this.isObject,
     required this.isDarkMode,
-    this.matchIndexOffset = 0,
-    this.totalMatches = 0,
-    this.searchQuery = '',
+    required this.matchIndexOffset,
+    required this.totalMatches,
+    required this.searchQuery,
   });
 
   @override
   State<_CustomExpansionTile> createState() => _CustomExpansionTileState();
 }
 
-class _CustomExpansionTileState extends State<_CustomExpansionTile>
-    with SingleTickerProviderStateMixin {
+class _CustomExpansionTileState extends State<_CustomExpansionTile> {
   late bool _expanded;
 
   @override
@@ -420,51 +400,48 @@ class _CustomExpansionTileState extends State<_CustomExpansionTile>
           });
         }
 
-        return Padding(
-          padding: const EdgeInsets.only(left: 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    _expanded = !_expanded;
-                  });
-                },
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedRotation(
-                        turns: _expanded ? 0.25 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: Icon(
-                          Icons.arrow_right,
-                          size: 16,
-                          color: secondaryTextColor,
-                        ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InkWell(
+              onTap: () {
+                setState(() {
+                  _expanded = !_expanded;
+                });
+              },
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedRotation(
+                      turns: _expanded ? 0.25 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: Icon(
+                        Icons.arrow_right,
+                        size: 16,
+                        color: secondaryTextColor,
                       ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        fit: FlexFit.loose,
-                        child: _buildTitle(textColor, secondaryTextColor),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      fit: FlexFit.loose,
+                      child: _buildTitle(textColor, secondaryTextColor),
+                    ),
+                  ],
                 ),
               ),
-              if (_expanded)
-                Padding(
-                  padding: const EdgeInsets.only(left: 12.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: widget.children,
-                  ),
+            ),
+            if (_expanded)
+              Padding(
+                padding: const EdgeInsets.only(left: 12.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: widget.children,
                 ),
-            ],
-          ),
+              ),
+          ],
         );
       },
     );
@@ -476,19 +453,15 @@ class _CustomExpansionTileState extends State<_CustomExpansionTile>
       fontSize: 14,
       color: textColor,
     );
-    final hasTitleString =
-        widget.titleString != null && widget.titleString!.isNotEmpty;
+    final hasTitleString = widget.titleString.isNotEmpty;
 
     final bracketSpans = <InlineSpan>[
-      if (_expanded)
-        TextSpan(text: widget.isObject ? '{' : '[', style: titleStyle)
-      else ...[
-        TextSpan(text: widget.isObject ? '{' : '[', style: titleStyle),
-        if (widget.collapsedCount != null)
-          TextSpan(
-            text: widget.collapsedCount.toString(),
-            style: TextStyle(fontSize: 14, color: secondaryTextColor),
-          ),
+      TextSpan(text: widget.isObject ? '{' : '[', style: titleStyle),
+      if (!_expanded) ...[
+        TextSpan(
+          text: widget.collapsedCount.toString(),
+          style: TextStyle(fontSize: 14, color: secondaryTextColor),
+        ),
         TextSpan(text: widget.isObject ? '} ,' : '] ,', style: titleStyle),
       ],
     ];

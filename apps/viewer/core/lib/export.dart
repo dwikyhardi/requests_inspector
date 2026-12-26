@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:requests_inspector_plus/src/curl_command_generator.dart';
-import 'package:requests_inspector_plus/src/enums/requests_methods.dart';
 import 'package:requests_inspector_plus/src/har_generator.dart';
 import 'package:requests_inspector_plus/src/helpers/graphql_document.dart';
 import 'package:requests_inspector_plus/src/helpers/graphql_helper.dart';
@@ -30,7 +29,7 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
   final details = RequestDetails(
     // Without a name the generators make one from the address.
     requestName: name.isEmpty ? null : name,
-    requestMethod: RequestMethod.values.asNameMap()[method] ?? .GET,
+    requestMethod: requestMethodOf(method),
     url: url,
     statusCode: summary['status'] as int?,
     headers: decodedHeaders,

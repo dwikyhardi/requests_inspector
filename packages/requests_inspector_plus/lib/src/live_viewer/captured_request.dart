@@ -109,6 +109,9 @@ String encodeQuery(dynamic parameters) =>
       )
     : '';
 
+String withQuery(String url, String query) =>
+    query.isEmpty ? url : '$url${url.contains('?') ? '&' : '?'}$query';
+
 /// A request can not be sent again; [message] says why.
 class SendAgainException implements Exception {
   const SendAgainException(this.message);
@@ -161,10 +164,8 @@ class CapturedRequest {
   /// of the response. [forComputer] makes a copy of what was really sent.
   final bool isGraphQLLink;
 
-  String get address =>
-      query.isEmpty ? url : '$url${url.contains('?') ? '&' : '?'}$query';
+  String get address => withQuery(url, query);
 
-  /// The query as it is shown.
   String get maskedQuery =>
       query.isEmpty ? '' : encodeQuery(mask(queryParameters));
 
@@ -202,7 +203,7 @@ class CapturedRequest {
           )
         : RequestDetails(
             requestName: requestName ?? graphql?.operationName,
-            requestMethod: _requestMethod,
+            requestMethod: requestMethodOf(method),
             url: url,
             statusCode: statusCode,
             headers: mask(headers),
@@ -221,13 +222,11 @@ class CapturedRequest {
     return shown;
   }
 
-  RequestMethod get _requestMethod => requestMethodOf(method);
-
   /// [shown] as the computer gets it: always the request that was sent.
   RequestDetails forComputer(RequestDetails shown) => isGraphQLLink
       ? RequestDetails(
           requestName: shown.requestName,
-          requestMethod: _requestMethod,
+          requestMethod: requestMethodOf(method),
           url: url,
           statusCode: shown.statusCode,
           headers: mask(headers),
@@ -369,7 +368,6 @@ Future<RequestDetails> sendAgain(
   Dio dio,
   RequestDetails shown, {
   Map<String, dynamic> edits = const {},
-  Options? options,
 }) async {
   if (shown.requestMethod == RequestMethod.WS) {
     throw const SendAgainException(
@@ -399,7 +397,7 @@ Future<RequestDetails> sendAgain(
     final response = await dio.request<dynamic>(
       request.address,
       data: body is FormData ? body.clone() : body,
-      options: (options ?? Options()).copyWith(
+      options: Options().copyWith(
         method: request.method,
         extra: isCaptured ? SendAgainRules.extraFor(request) : null,
         headers: {

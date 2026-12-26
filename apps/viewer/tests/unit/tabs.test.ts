@@ -1,13 +1,11 @@
-// What the old details_pane.dart made of the parts of a request.
+// What the details show of the parts of a request.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entry, type EntryJson } from '../../src/model.ts';
 import { linesOf, tabsOf, type DetailsTab } from '../../src/tabs.ts';
+import { json } from './entry.ts';
 
-const entry = (change: Partial<EntryJson> = {}) => new Entry({
-  id: 1, source: 'a', method: 'POST', url: 'https://one.example/a', query: '', name: '', operation: null, status: 200, duration: 1,
-  hasErrors: false, sentAt: 0, requestSize: 0, responseSize: 0, viewOnly: null, labels: [], cut: [], ...change,
-});
+const entry = (change: Partial<EntryJson> = {}) => new Entry(json(change));
 const parts = ['{"Accept":"*/*","Set-Cookie":["a=1","b=2"]}', '{"page":"1"}', '{"name":"Ada"}', 'null', 'null', '{"id":12345678901234567890}'];
 
 /** Each tab as its title and the titles of its sections, with the kind of each. */

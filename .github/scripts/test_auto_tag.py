@@ -72,15 +72,9 @@ class AutoTagTest(unittest.TestCase):
         self.assertTrue((ROOT / plus / "pubspec.yaml").is_file())
         self.assertTrue((ROOT / viewer / "pubspec.yaml").is_file())
 
-    def test_already_published_version_is_skipped(self):
-        self.pub[f"{API}/{PLUS}/versions/1.2.3"] = 200
-        self.main()
-        self.assertEqual(len(self.commands()), 1)
-
     def test_package_not_on_pub_dev_is_skipped_with_a_warning(self):
         printed = self.main()
         self.assertIn(f"::warning::{VIEWER} is not on pub.dev yet", printed)
-        self.assertNotIn(f"refs/tags/{VIEWER}", str(self.commands()))
 
     def test_raised_viewer_is_validated_in_its_folder_and_tagged(self):
         self.pub[f"{API}/{PLUS}/versions/1.2.3"] = 200

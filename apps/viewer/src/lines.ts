@@ -61,7 +61,7 @@ export class Lines {
   opensList(line: number) { return this.text.charCodeAt(this.#ends[line]! - 1) === 0x5b; }
   /** Whether `line` of a JSON text closes a block. */
   closesBlock(line: number) {
-    const char = this.lengthOf(line) ? this.text.charCodeAt(this.#starts[line]!) : 0;
+    const char = this.text.charCodeAt(this.#starts[line]!);
     return char === 0x7d || char === 0x5d;
   }
   depthOf(line: number) { return this.#depths[line]!; }
@@ -70,7 +70,6 @@ export class Lines {
   startOf(line: number) { return this.#starts[line]!; }
   lengthOf(line: number) { return this.#ends[line]! - this.#starts[line]!; }
 
-  /** The line that holds the character at `offset`. */
   lineAt(offset: number) {
     return lastWhere(this.length, (line) => this.#starts[line]! <= offset);
   }

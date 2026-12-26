@@ -80,7 +80,7 @@ class _RequestStopperEditorDialogState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: _buildBody(context)),
+                Expanded(child: _buildBody()),
                 Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: ElevatedButton(
@@ -107,7 +107,7 @@ class _RequestStopperEditorDialogState
     return 'Files, sent unchanged: ${files.join(', ')}';
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody() {
     final original = widget._requestDetails;
     final body = original?.requestBody;
     return Scrollbar(
