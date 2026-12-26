@@ -242,6 +242,10 @@ void main() {
         {'user[password]': 'x', 'user[pin]': 'y', 'a': 1},
         (dynamic sent) => sent.length == 1 && sent['a'] == 1,
       ),
+      (
+        _WritesItself('{"password":"x","pin":"y","a":1}'),
+        (dynamic sent) => sent == '{"a":1}',
+      ),
     ]) {
       final request = CapturedRequest(
         method: 'POST',
@@ -257,6 +261,24 @@ void main() {
       expect(kept(sent.body), isTrue);
       expect(sent.removed['body'], {'password', 'pin'});
     }
+  });
+
+  test('a redirect rule refuses an object that becomes plain text', () {
+    final rule = RedirectRule({
+      'id': 'r1',
+      'type': 'redirect',
+      'to': 'https://b.example',
+    });
+    expect(
+      () => rule.prepare(
+        CapturedRequest(
+          method: 'POST',
+          url: 'https://a.example/x',
+          body: _WritesItself('password=x'),
+        ),
+      ),
+      throwsA(isA<RuleException>()),
+    );
   });
 
   group('the copy for the computer', () {
@@ -528,4 +550,13 @@ class _Login {
   final String password;
 
   Map<String, dynamic> toJson() => {'name': 'ada', 'password': password};
+}
+
+/// An object whose `toJson` gives JSON text.
+class _WritesItself {
+  _WritesItself(this.text);
+
+  final String text;
+
+  String toJson() => text;
 }
