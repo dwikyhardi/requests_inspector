@@ -35,14 +35,16 @@ class _MyAppState extends State<MyApp> {
   List<Post> posts = [];
   bool isLoading = true;
 
+  Future<void> _load() => fetchPostsUsingInterceptor().then(
+    (value) => setState(() {
+      posts = value;
+      isLoading = false;
+    }),
+  );
+
   @override
   void initState() {
-    fetchPostsUsingInterceptor().then(
-      (value) => setState(() {
-        posts = value;
-        isLoading = false;
-      }),
-    );
+    _load();
     /*for restful apis Interceptor example use => fetchPostsUsingInterceptor() */
     // fetchPostsGraphQlUsingGraphQLFlutterInterceptor() /*for graph ql Interceptor example */;
     super.initState();
@@ -65,12 +67,7 @@ class _MyAppState extends State<MyApp> {
             ),
             onTap: () {
               setState(() => isLoading = true);
-              fetchPostsUsingInterceptor().then(
-                (value) => setState(() {
-                  posts = value;
-                  isLoading = false;
-                }),
-              );
+              _load();
             },
           ),
         ),
@@ -79,12 +76,7 @@ class _MyAppState extends State<MyApp> {
             if (isLoading) return const CircularProgressIndicator();
 
             if (posts.isNotEmpty) {
-              return PostsListWidget(
-                postsList: posts,
-                onRefresh: () => fetchPostsUsingInterceptor().then(
-                  (value) => setState(() => posts = value),
-                ),
-              );
+              return PostsListWidget(postsList: posts, onRefresh: _load);
             }
 
             return const Text('Empty list (error)');

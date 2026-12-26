@@ -8,7 +8,6 @@ class HighlightedText extends StatefulWidget {
   final List<TextSpan>? spans;
   final String searchQuery;
   final TextStyle? style;
-  final bool isDarkMode;
   final int matchIndexOffset;
 
   const HighlightedText({
@@ -17,7 +16,6 @@ class HighlightedText extends StatefulWidget {
     this.spans,
     required this.searchQuery,
     this.style,
-    required this.isDarkMode,
     this.matchIndexOffset = 0,
   }) : assert(text != null || spans != null);
 

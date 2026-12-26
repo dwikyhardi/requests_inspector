@@ -220,9 +220,7 @@ class InspectorController extends ChangeNotifier {
     Iterable<RequestDetails> list = _requestsList;
 
     if (_filterRequestMethod != null) {
-      list = list.where(
-        RequestMethodFilter(_filterRequestMethod!).requestFilter,
-      );
+      list = list.where((r) => r.methodName == _filterRequestMethod!.name);
     }
 
     if (_filterStatusCode != null) {

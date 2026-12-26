@@ -98,11 +98,6 @@ class _StopperFiltersDialogState extends State<StopperFiltersDialog> {
           icon: const Icon(Icons.clear_all),
           label: const Text('Clear'),
           onPressed: () {
-            setState(() {
-              _selectedMethod = null;
-              _urlController.clear();
-              _statusCodeController.clear();
-            });
             final c = InspectorController();
             if (widget.stopperType == StopperType.request) {
               c.clearRequestStopperFilters();

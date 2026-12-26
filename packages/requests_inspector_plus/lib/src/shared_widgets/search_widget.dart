@@ -21,22 +21,11 @@ class _SearchWidgetState extends State<SearchWidget> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _focusNode.requestFocus();
-
-      final controller = InspectorController();
-      controller.addListener(_onControllerChanged);
     });
-  }
-
-  void _onControllerChanged() {
-    if (!InspectorController().isSearchVisible &&
-        _textController.text.isNotEmpty) {
-      _textController.clear();
-    }
   }
 
   @override
   void dispose() {
-    InspectorController().removeListener(_onControllerChanged);
     _textController.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -50,7 +39,10 @@ class _SearchWidgetState extends State<SearchWidget> {
     return Selector<InspectorController, bool>(
       selector: (_, controller) => controller.isSearchVisible,
       builder: (context, isVisible, _) {
-        if (!isVisible) return const SizedBox.shrink();
+        if (!isVisible) {
+          _textController.clear();
+          return const SizedBox.shrink();
+        }
 
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),

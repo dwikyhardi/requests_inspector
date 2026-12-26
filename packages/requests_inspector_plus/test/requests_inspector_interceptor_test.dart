@@ -9,7 +9,6 @@ import 'package:requests_inspector_plus/src/curl_command_generator.dart';
 import 'package:requests_inspector_plus/src/har_generator.dart';
 import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
-import 'package:requests_inspector_plus/src/requests_filter.dart';
 
 /// Remembers what really leaves the app.
 class _Network implements HttpClientAdapter {
@@ -164,11 +163,6 @@ void main() {
   group('the method', () {
     setUp(() => InspectorController().requestStopperEnabled = false);
 
-    Iterable<String> shown(RequestMethod filter) => InspectorController()
-        .requestsList
-        .where(RequestMethodFilter(filter).requestFilter)
-        .map((e) => e.methodName);
-
     test('is shown and filtered as it was sent', () async {
       await dio.get('/posts');
       await dio.head('/posts');
@@ -178,7 +172,12 @@ void main() {
         InspectorController().requestsList.map((e) => e.methodName),
         ['PROPFIND', 'OPTIONS', 'HEAD', 'GET'],
       );
-      expect(shown(RequestMethod.GET), ['GET']);
+      InspectorController().setRequestMethodFilter(RequestMethod.GET);
+      expect(
+        InspectorController().filteredRequestsList.map((e) => e.methodName),
+        ['GET'],
+      );
+      InspectorController().clearFilters();
     });
 
     test('is the same in cURL and HAR', () async {
