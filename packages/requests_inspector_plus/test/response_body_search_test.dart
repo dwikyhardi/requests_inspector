@@ -146,30 +146,6 @@ Future<InspectorController> _pumpWithSearch(
 }
 
 void main() {
-  testWidgets('Response body value matches are highlighted (tree view)',
-      (tester) async {
-    final controller = await _pumpWithSearch(
-      tester,
-      responseBody: _buildRealResponseBody(),
-      query: 'iPhone',
-    );
-    expect(tester.takeException(), isNull);
-    expect(controller.totalMatches, greaterThan(0));
-    expect(_countHighlightedSpans(), greaterThan(0));
-  });
-
-  testWidgets('Response body value matches are highlighted (text view)',
-      (tester) async {
-    await _pumpWithSearch(
-      tester,
-      responseBody: _buildRealResponseBody(),
-      query: 'iPhone',
-      treeView: false,
-    );
-    expect(tester.takeException(), isNull);
-    expect(_countHighlightedSpans(), greaterThan(0));
-  });
-
   testWidgets('Response body provided as a JSON string is searchable',
       (tester) async {
     await _pumpWithSearch(
@@ -211,6 +187,7 @@ void main() {
           query: query,
           treeView: treeView,
         );
+        expect(controller.totalMatches, greaterThan(0));
         expect(_countHighlightedSpans(), controller.totalMatches,
             reason: '[$mode] "$query": every counted match must render once');
       });
