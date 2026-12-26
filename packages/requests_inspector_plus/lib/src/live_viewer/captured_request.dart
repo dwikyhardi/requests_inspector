@@ -146,6 +146,8 @@ String bodyText(RequestDetails request) {
   final body = request.requestBody;
   if (body is Map && isUrlEncoded(request.headers)) return encodeForm(body);
   if (body is! String) return encodeWire(body);
+  // This is what left the app.
+  if (capturedExchanges[request] != null) return body;
   final variables = encodeWire(request.graphqlRequestVars ?? {});
   return GraphQLHelper.jsonOfDocument(body, variables) ?? body;
 }

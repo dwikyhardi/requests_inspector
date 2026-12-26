@@ -73,6 +73,18 @@ void main() {
     expect(curl(post('query=shoes&page=1')), "--data-raw 'query=shoes&page=1'");
   });
 
+  test('a GraphQL document stays as it was when Dio sent it', () {
+    const document = 'query Q { a }';
+    final details = CapturedRequest(
+      method: 'POST',
+      url: 'https://a.example',
+      headers: {'content-type': 'application/graphql'},
+      body: document,
+    ).show();
+    expect(curl(details), endsWith("--data-raw '$document'"));
+    expect(postData(details)['text'], document);
+  });
+
   test('bytes are named, not written as text', () {
     for (final (body, file, size) in [
       (Uint8List.fromList([1, 2, 200]), '3-bytes-body.bin', 3),

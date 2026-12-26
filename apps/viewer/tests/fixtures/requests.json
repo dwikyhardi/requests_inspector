@@ -155,7 +155,7 @@
     ]
   },
   {
-    "name": "GraphQL link with separate variables",
+    "name": "GraphQL document with separate variables",
     "summary": {
       "id": 6,
       "source": "a",
@@ -169,7 +169,7 @@
       "sentAt": 1767225600000,
       "requestSize": 0,
       "responseSize": 0,
-      "viewOnly": null,
+      "viewOnly": "manual",
       "hasErrors": false,
       "labels": [],
       "cut": [],
@@ -185,7 +185,7 @@
     ]
   },
   {
-    "name": "GraphQL link with large numbers in the variables",
+    "name": "GraphQL document with large numbers in the variables",
     "summary": {
       "id": 7,
       "source": "a",
@@ -199,7 +199,7 @@
       "sentAt": 1767225600000,
       "requestSize": 0,
       "responseSize": 0,
-      "viewOnly": null,
+      "viewOnly": "manual",
       "hasErrors": false,
       "labels": [],
       "cut": [],
@@ -394,6 +394,36 @@
       "{\"accept\":\"application/json\"}",
       "{}",
       "null",
+      "null",
+      "null",
+      "null"
+    ]
+  },
+  {
+    "name": "GraphQL document that was sent as it is",
+    "summary": {
+      "id": 14,
+      "source": "a",
+      "method": "POST",
+      "url": "https://api.example/graphql",
+      "query": "",
+      "name": "",
+      "operation": "GetUser",
+      "status": 200,
+      "duration": 12,
+      "sentAt": 1767225600000,
+      "requestSize": 0,
+      "responseSize": 0,
+      "viewOnly": null,
+      "hasErrors": false,
+      "labels": [],
+      "cut": [],
+      "againOf": null
+    },
+    "parts": [
+      "{\"content-type\":\"application/graphql\"}",
+      "null",
+      "\"query GetUser { user { name } }\"",
       "null",
       "null",
       "null"

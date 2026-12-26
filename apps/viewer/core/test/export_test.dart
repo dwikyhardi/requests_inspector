@@ -155,6 +155,13 @@ void main() {
       expect(of('Text body')['document'], isNull);
     });
 
+    test('a GraphQL document that was sent as it is stays so', () {
+      const name = 'GraphQL document that was sent as it is';
+      const document = 'query GetUser { user { name } }';
+      expect(of(name)['curl'], contains("--data-raw '$document'"));
+      expect(exchangeOf(name)['request']['postData']['text'], document);
+    });
+
     test('a WebSocket message has no cURL, but is in the HAR', () {
       expect(of('WebSocket')['curl'], isNull);
       expect(exchangeOf('WebSocket')['request']['method'], 'WS');
@@ -186,7 +193,7 @@ void main() {
     });
 
     test('the variables of a GraphQL document keep large numbers', () {
-      const name = 'GraphQL link with large numbers in the variables';
+      const name = 'GraphQL document with large numbers in the variables';
       const variables = '"variables":{"id":12345678901234567890,"ratio":1.0}';
       expect(of(name)['curl'], contains(variables));
       expect(

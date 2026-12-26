@@ -20,6 +20,15 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
   final sentAt = DateTime.fromMillisecondsSinceEpoch(summary['sentAt'] as int);
   final decodedHeaders = decodeExactly(headers);
   final sentBody = _body(body);
+  // The app added these itself, perhaps with only the document. The variables
+  // stay text, because decoding would round large numbers.
+  final document = switch (summary['viewOnly']) {
+    'manual' || 'websocket' => GraphQLHelper.jsonOfDocument(
+      sentBody,
+      variables == 'null' ? '{}' : variables,
+    ),
+    _ => null,
+  };
   final details = RequestDetails(
     // Without a name the generators make one from the address.
     requestName: name.isEmpty ? null : name,
@@ -28,14 +37,9 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
     statusCode: summary['status'] as int?,
     headers: decodedHeaders,
     queryParameters: decodeExactly(query),
-    // Decoded variables would lose large numbers.
     requestBody: isUrlEncoded(decodedHeaders) && body.startsWith('{')
         ? partFromWire(decodeExactly(body))
-        : GraphQLHelper.jsonOfDocument(
-                sentBody,
-                variables == 'null' ? '{}' : variables,
-              ) ??
-              sentBody,
+        : document ?? sentBody,
     responseBody: _body(response),
     sentTime: sentAt,
     receivedTime: switch (summary['duration']) {

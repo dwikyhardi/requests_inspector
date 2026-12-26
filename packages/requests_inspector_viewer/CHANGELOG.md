@@ -38,6 +38,8 @@
   Large numbers in the variables of a GraphQL document stay exact.
 - The HAR file has the variables of a request logged as a GraphQL document, no
   `postData` without a body, and the name of this package.
+- The cURL command of a GraphQL document that was sent as plain text has that
+  text.
 
 ## 0.1.0
 

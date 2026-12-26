@@ -29,13 +29,13 @@
     "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n... on Admin {\nrole\n}\n}\n}",
     "form": null
   },
-  "GraphQL link with separate variables": {
+  "GraphQL document with separate variables": {
     "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":\"7\",\"limit\":3},\"query\":\"query GetUser($id: ID!) {\\n  user(id: $id) {\\n    name\\n  }\\n}\"}' -L -k ",
     "address": "https://api.example/graphql",
     "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n}\n}",
     "form": null
   },
-  "GraphQL link with large numbers in the variables": {
+  "GraphQL document with large numbers in the variables": {
     "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":12345678901234567890,\"ratio\":1.0},\"query\":\"query GetUser($id: ID!) { user(id: $id) { name } }\"}' -L -k ",
     "address": "https://api.example/graphql",
     "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n}\n}",
@@ -98,6 +98,12 @@
     "curl": "curl -X GET 'https://example.com/profile' -H 'accept: application/json' -L -k ",
     "address": "https://example.com/profile",
     "document": null,
+    "form": null
+  },
+  "GraphQL document that was sent as it is": {
+    "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/graphql' --data-raw 'query GetUser { user { name } }' -L -k ",
+    "address": "https://api.example/graphql",
+    "document": "query GetUser {\nuser {\nname\n}\n}",
     "form": null
   }
 }
