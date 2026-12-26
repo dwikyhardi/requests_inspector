@@ -24,6 +24,7 @@ void main() {
         url: 'https://one.example/x',
         requestMethod: RequestMethod.POST,
         statusCode: 200,
+        sentTime: DateTime(2026, 1, 2, 3, 4, 5), // Shown, so also searched.
         requestBody: requestBody,
         responseBody: responseBody,
       )
