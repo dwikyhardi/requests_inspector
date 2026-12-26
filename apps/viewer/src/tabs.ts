@@ -16,7 +16,9 @@ export function tabsOf(entry: Entry, parts: readonly string[], isRaw = false): D
     if (isNothing(json)) return [];
     if (isRaw) return [new Section(title, linesOf(json))];
     const form = formOf(json);
-    const lines = linesOf(form ? formAsJson(form) : json);
+    let lines = linesOf(form ? formAsJson(form) : json);
+    // Nothing in it, but written over several lines, which would leave no row to show.
+    if (lines.isJson && lines.closingLine(0) === 1) lines = Lines.json(lines.opensList(0) ? '[]' : '{}');
     return [lines.isJson ? Section.readable(title, lines) : new Section(title, lines)];
   };
 
@@ -168,7 +170,8 @@ export function breaksOf(metrics: Metrics, text: string, width: number, isMonosp
       continue;
     }
     const size = metrics.widthOf(text, i, isMonospace);
-    if (used + size > width && i > starts.at(-1)! && unit !== 0x20) {
+    // Again after a word moved down, which can fill its new row. The second half of a pair has no width.
+    while (size > 0 && used + size > width && i > starts.at(-1)! && unit !== 0x20) {
       if (word > starts.at(-1)!) {
         starts.push(word);
         used -= usedBeforeWord;
@@ -200,9 +203,10 @@ class Wrapped {
   /** One row, without the line break at its end. */
   row(index: number) {
     if (index >= this.starts.length) return '';
-    const row = this.text.slice(this.starts[index], this.starts[index + 1]);
-    return row.endsWith('\n') ? row.slice(0, -1) : row;
+    return this.text.slice(this.starts[index], this.hasBreak(index) ? this.starts[index + 1]! - 1 : this.starts[index + 1]);
   }
+  /** Whether a row ends at a line break of the text, not only because it is full. */
+  hasBreak(index: number) { return index + 1 < this.starts.length && this.text[this.starts[index + 1]! - 1] === '\n'; }
 }
 
 /** What one row shows. */
@@ -215,6 +219,8 @@ interface Row {
   label: string;
   /** The part of a value that takes several rows, or null when it takes one. */
   wrappedValue: string | null;
+  /** The value has a line break after this row. */
+  hasBreak: boolean;
 }
 
 /** The room for the arrows that open and close, left of the text. */
@@ -288,6 +294,7 @@ export class RowLayout {
 
   #layoutReadable() {
     const text = this.#text;
+    const hasBreaks = text.text.includes('\\n');
     // The number of the last item in each list around the line, or -1 in an object.
     const numbers: number[] = [];
     for (let line = 0; line < text.length; line++) {
@@ -298,18 +305,18 @@ export class RowLayout {
       let number = 0;
       if (numbers.length && numbers.at(-1)! >= 0) number = ++numbers[numbers.length - 1]!;
       const isBlock = text.opensBlock(line);
-      if (line > 0 || !isBlock) this.#add(line, number, this.#rowsOf(line, number));
+      if (line > 0 || !isBlock) this.#add(line, number, this.#rowsOf(line, number, hasBreaks && text.textOf(line).includes('\\n')));
       if (!isBlock) continue;
       if (this.section.isFolded(line)) line = text.closingLine(line);
       else numbers.push(text.opensList(line) ? 0 : -1);
     }
   }
 
-  #rowsOf(line: number, number: number) {
+  #rowsOf(line: number, number: number, hasBreak: boolean) {
     const room = Math.max(60, this.labelWidth - this.indentOf(line));
     const { widest } = this.metrics;
     // Most lines are so short that they fit for sure.
-    if (this.#text.lengthOf(line) * widest <= Math.min(room, this.valueWidth)) return 1;
+    if (!hasBreak && this.#text.lengthOf(line) * widest <= Math.min(room, this.valueWidth)) return 1;
     let rows = 1;
     const wrap = (texts: Map<number, Wrapped>, text: string, width: number) => {
       if (text.length * widest <= width && !text.includes('\n')) return;
@@ -351,6 +358,7 @@ export class RowLayout {
       isLast: row + 1 === this.#firstRows[place + 1],
       label: !this.section.isReadable ? '' : this.#labels.get(line)?.row(part) ?? (part > 0 ? '' : this.#labelOf(line, this.#numbers[place]!)),
       wrappedValue: this.#values.get(line)?.row(part) ?? (part > 0 ? '' : null),
+      hasBreak: this.#values.get(line)?.hasBreak(part) ?? false,
     };
   }
 
@@ -434,8 +442,20 @@ export function findMatches(sections: readonly Section[], query: RegExp): Sectio
   return matches;
 }
 
-/** Finds `text` anywhere. "created at" also finds `created_at` and `createdAt`, because the readable view shows them that way. */
+/**
+ * Finds `text` anywhere. "created at" also finds `created_at` and `createdAt`, because the readable view shows them that way.
+ * It looks in JSON as it was written, so each character can also be an escape there.
+ */
 export function queryFor(text: string): RegExp | null {
-  const words = text.split(/[\s_-]+/).filter((word) => word !== '');
-  return words.length ? new RegExp(words.map((word) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('[\\s_-]*'), 'gi') : null;
+  // A sign in front of or behind a word, as in -1, is a part of it.
+  const words = text.split(/\s+|(?<=[\p{L}\d])[_-]+(?=[\p{L}\d])/u).filter((word) => word !== '');
+  return words.length ? new RegExp(words.map((word) => word.replace(/\\+|[^a-z\d_-]/gi, patternOf)).join('(?:[\\s_-]|\\\\[nrt])*'), 'gi') : null;
+}
+
+function patternOf(char: string) {
+  // JSON writes each backslash twice. One pattern for all of them: with one for each, a search can take for ever.
+  if (char[0] === '\\') return `\\\\{${char.length},${2 * char.length}}`;
+  const codes = [...new Set([char, char.toLowerCase(), char.toUpperCase()])].filter((each) => each.length === 1).map((each) => each.charCodeAt(0).toString(16).padStart(4, '0'));
+  const itself = /[/"]/.test(char) ? `\\\\?\\${char}` : /[.*+?^${}()|[\]]/.test(char) ? `\\${char}` : char;
+  return `(?:${itself}|\\\\u(?:${codes.join('|')}))`;
 }

@@ -54,7 +54,7 @@
 .body-row .value { white-space: pre; }
 .body-row.readable { display: flex; font-size: 0.90625rem; }
 .body-row.raw { font-family: 'Roboto Mono', monospace; font-size: 0.78125rem; }
-.body-row.note { color: var(--quiet); }
+.body-row.remark { color: var(--quiet); }
 .body-row.active { background: var(--selected); }
 .body-row.block { cursor: pointer; }
 .body-label { flex: none; overflow: hidden; margin-right: 14px; color: var(--quiet); }

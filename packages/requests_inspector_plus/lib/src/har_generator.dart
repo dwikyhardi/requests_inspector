@@ -67,10 +67,13 @@ class HarGenerator {
     dynamic responseHeaders,
   }) {
     final labels = capturedExchanges[request]?.labels ?? const [];
+    final cut = capturedExchanges[request]?.cut ?? const [];
     final comment = [
       // Nobody may mistake these for real traffic.
       if (labels.isNotEmpty)
         'Changed by requests_inspector: ${labels.join(', ')}',
+      if (cut.isNotEmpty)
+        'Not complete, only the first part is here: ${cut.join(', ')}',
       if (curlCommand != null && curlCommand.isNotEmpty) 'cURL: $curlCommand',
     ].join('\n');
     final durationMs = _durationMs(request);

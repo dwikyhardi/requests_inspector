@@ -58,9 +58,10 @@ export function Timeline() {
 
   /** Moves the right side to the time `to` gives for the current one, but not past "Now" or far before the first request. */
   const moveTo = (to: (right: number) => number) => setEnd((current) => {
-    const now = nowOf(), wanted = to(current ?? now);
+    const now = nowOf();
     const first = lanes.list.reduce((first, lane) => Math.min(first, lane.startOf(0)), now);
-    return wanted >= now ? null : Math.max(Math.round(wanted), first + span / 2);
+    const wanted = Math.max(Math.round(to(current ?? now)), first + span / 2);
+    return wanted >= now ? null : wanted;
   });
   const pan = (pixels: number) => moveTo((right) => right - (pixels / trackWidth) * span);
   const latestPan = useRef(pan);
@@ -126,6 +127,8 @@ export function Timeline() {
   const onPointerMove = (event: PointerEvent) => {
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
+    // Released outside, before the pointer was captured.
+    if (!(event.buttons & 1)) return endDrag();
     const moved = event.clientX - current.x;
     // A click on a pill stays a click.
     if (!current.isMoving && Math.abs(moved) < 4) return;
@@ -210,7 +213,8 @@ export function Timeline() {
         )}
         <span>{followsNow ? 'Now' : formatTime(right)}</span>
       </div>
-      {choices && <Choices {...choices} onClose={() => setChoices(null)} />}
+      {/* A menu that closes late does not close the next one. */}
+      {choices && <Choices key={choices.entries[0]!.id} {...choices} onClose={() => setChoices((current) => (current === choices ? null : current))} />}
     </section>
   );
 }
@@ -241,7 +245,7 @@ const choiceLimit = 100;
 /** The menu of a pill with several requests, newest first. */
 function Choices({ entries, pill, onClose }: { entries: Entry[]; pill: HTMLElement; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => openMenu(menu.current!, pill), []);
+  useLayoutEffect(() => openMenu(menu.current!, pill, onClose), []);
   const close = () => {
     onClose();
     if (pill.isConnected) pill.focus({ preventScroll: true });

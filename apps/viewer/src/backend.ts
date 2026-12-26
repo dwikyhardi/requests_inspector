@@ -11,6 +11,9 @@ export class PartsGone extends Error {
   }
 }
 
+/** The viewer does not have this request. Another error means that the viewer did not answer. */
+export class NotThere extends Error {}
+
 const settingsKey = 'requests_inspector_viewer';
 
 /** The viewer command, as the page sees it. */
@@ -38,10 +41,11 @@ export class WebBackend {
 
   send(message: string) { this.#socket?.send(message); }
 
-  /** The body of `/api/[path]`. Throws when it does not exist, and a `PartsGone` when the phone no longer has some of them. */
+  /** The body of `/api/[path]`. Throws a `NotThere` when it does not exist, and a `PartsGone` when the phone no longer has some of them. */
   async get(path: string) {
     const response = await fetch(this.url(path));
     if (response.status === 410 || response.status === 504) throw new PartsGone(await response.text(), response.status === 504);
+    if (response.status === 404) throw new NotThere();
     if (!response.ok) throw new Error(`Status ${response.status}`);
     return response.text();
   }

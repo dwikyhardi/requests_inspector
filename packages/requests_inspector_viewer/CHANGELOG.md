@@ -2,6 +2,31 @@
 
 - A name with capitals that a loaded rules file allows for a redirect can be
   unchecked.
+- The timeline corrects the wrong clock of a phone also when the page was opened
+  or reloaded after its first requests, or while the list is paused.
+- The list stays paused when the page connects again.
+- "Pause and edit" says why the phone could not do it, instead of closing.
+- The page forgets the changes of a phone that disconnected, as the command
+  does.
+- Copying readable values gives exactly their text: with their line breaks, and
+  without a space where a long value goes on in the next row.
+- Search in the details finds text with quotes, slashes, line breaks and escaped
+  letters, and takes a "-" or "_" in front of a word literally. "Next" goes back
+  to the only match after scrolling away.
+- "Copy as cURL" refuses a request that was too large to be sent completely, and
+  a HAR file says in a comment that such a request is not complete.
+- A change made from a request with a very long address or operation name fits
+  that request. The dialog says when an address is too long to tell whether a
+  change fits, and no longer counts requests that changes never touch.
+- A refusal of the phone is shown also when its dialog was closed before.
+- A request that could not be loaded can be tried again, and is no longer called
+  removed. Sending one request again no longer blocks the others.
+- The timeline no longer jumps ahead or follows the pointer after a drag that
+  ended outside, and its menus open with one click and close when they would
+  stay behind.
+- Smaller fixes: folding of GraphQL arguments over several lines, emoji at the
+  end of a row, empty bodies written over several lines, names with "IDs", the
+  warning about ***, and texts in the dialogs for changes and files.
 
 ## 0.1.0
 

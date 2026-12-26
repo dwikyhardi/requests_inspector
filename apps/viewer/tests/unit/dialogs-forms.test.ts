@@ -84,6 +84,11 @@ test('a rule is made from its fields, and says which field is wrong', () => {
   });
   assert.throws(() => ruleOf(slow, { ...fieldsOf(slow), failures: '101' }), { message: 'The part that fails must be a number from 0 to 100.' });
 
+  // Offline turns the other fields off, so what is in them can not be wrong.
+  assert.deepEqual(ruleOf(slow, { ...fieldsOf(slow), delay: '1.2.3', failures: '500', offline: true }).json, {
+    id: slow.id, type: 'slow', match: {}, delay: 2000, kilobits: null, offline: true, failures: 0,
+  });
+
   const redirect = Rule.from('redirect');
   assert.deepEqual(ruleOf(redirect, { ...fieldsOf(redirect), to: ' http://10.0.0.2 ', removePrefix: ' ', allowed: ['authorization'] }).json, {
     id: redirect.id, type: 'redirect', match: {}, to: 'http://10.0.0.2', allowed: ['authorization'], allowUnchecked: false,
@@ -102,9 +107,9 @@ test('small helpers', () => {
   assert.deepEqual(['7', ' 7 ', '+7', '7.5', '', 'x'].map(integerOf), [7, 7, 7, null, null, null]);
 
   const entries = [1, 2, 3].map((id) => new Entry(json({ id, source: id === 3 ? 'b' : 'a', method: 'GET', url: `https://one.example/items/${id}` })));
-  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 2, all: 2, isForAll: true });
-  assert.deepEqual(matchCountOf('fake', { method: 'GET', address: 'https://one.example/items/1', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 1, all: 2, isForAll: false });
-  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '', unnamedGraphQL: true }, entries, 'a'), { count: 0, all: 2, isForAll: false });
+  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 2, unknown: 0, all: 2, isForAll: true });
+  assert.deepEqual(matchCountOf('fake', { method: 'GET', address: 'https://one.example/items/1', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 1, unknown: 0, all: 2, isForAll: false });
+  assert.deepEqual(matchCountOf('fake', { method: '', address: '', operation: '', unnamedGraphQL: true }, entries, 'a'), { count: 0, unknown: 0, all: 2, isForAll: false });
 
   // A name takes the place of the condition for requests without one.
   const unnamed = new Rule({ id: 'x', type: 'slow', match: { method: 'POST', unnamedGraphQL: true } });
@@ -114,4 +119,15 @@ test('small helpers', () => {
 
   const found = foundNamesOf(['x-key'], { headers: ['Authorization'], body: ['token', 'pin'], query: ['token'] });
   assert.deepEqual([...found], [['x-key', []], ['authorization', ['headers']], ['token', ['body', 'query']], ['pin', ['body']]]);
+});
+
+test('requests that rules never change do not count', () => {
+  const entries = (['manual', 'websocket', 'stream', 'upload', null] as const).map((viewOnly, id) => new Entry(json({ id, viewOnly })));
+  assert.deepEqual(matchCountOf('fake', { method: '', address: '*', operation: '', unnamedGraphQL: false }, entries, 'a'), { count: 3, unknown: 0, all: 5, isForAll: false });
+});
+
+test('a name that a redirect allows has one box, however it was written', () => {
+  const { allowed } = fieldsOf(new Rule({ id: 'x', type: 'redirect', match: {}, to: 'http://10.0.0.2', allowed: ['Authorization', 'authorization'] }));
+  assert.deepEqual(allowed, ['authorization']);
+  assert.deepEqual([...foundNamesOf(allowed, { headers: ['Authorization'] })], [['authorization', ['headers']]]);
 });

@@ -32,11 +32,16 @@ export class Lines {
   /** `document` has one field or brace on each line, as `documentOf` gives it. */
   static graphql(document: string): Lines {
     const lines = new Lines(document, false);
-    let start = 0;
+    // How many brackets are open. An argument can take several lines, and its braces are not blocks.
+    let start = 0, depth = 0;
     for (const line of document.split('\n')) {
-      if (line === '}') lines.#closeBlock();
+      if (line === '}' && !depth) lines.#closeBlock();
       lines.#add(start, start + line.length);
-      if (line.endsWith('{')) lines.#openBlock();
+      for (const char of line) {
+        if (char === '(' || char === '[') depth++;
+        else if (depth && (char === ')' || char === ']')) depth--;
+      }
+      if (line.endsWith('{') && !depth) lines.#openBlock();
       start += line.length + 1;
     }
     return lines;

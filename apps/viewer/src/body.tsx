@@ -64,7 +64,7 @@ function useMetrics(): Metrics | null {
 
 interface Piece { text: string; className?: string }
 
-/** The label of a row, if it has a place for one, and its value in pieces. What is copied of a row is the same. */
+/** The label of a row, if it has a place for one, and its value in pieces, as they are copied. They are drawn `clean`. */
 function piecesOf(section: Section, layout: RowLayout, row: number): { label: string | null; pieces: Piece[]; isBlock: boolean; isFolded: boolean } {
   const { line, part, label, wrappedValue } = layout.rowAt(row);
   const lines = section.lines;
@@ -74,23 +74,23 @@ function piecesOf(section: Section, layout: RowLayout, row: number): { label: st
   if (section.isReadable) {
     const readable = wrappedValue === null ? readableValue(lines, line) : null;
     const value = wrappedValue ?? (isBlock && !isFolded && !lines.opensList(line) ? '' : readable!.text);
-    pieces.push({ text: clean(value), className: readable?.isQuiet ? 'quiet' : undefined });
-    return { label: lines.length > 1 ? clean(`${label} `) : null, pieces, isBlock, isFolded };
+    pieces.push({ text: value, className: readable?.isQuiet ? 'quiet' : undefined });
+    return { label: lines.length > 1 ? `${label} ` : null, pieces, isBlock, isFolded };
   }
   if (!lines.isJson) {
-    pieces.push({ text: clean(wrappedValue ?? lines.textOf(line)) });
+    pieces.push({ text: wrappedValue ?? lines.textOf(line) });
   } else {
     const { key, value } = lines.splitLine(line);
     const color = colorOf(value);
     if (wrappedValue === null) {
-      if (key !== null) pieces.push({ text: clean(key), className: 'json-key' }, { text: ': ' });
-      pieces.push({ text: clean(value), className: color });
+      if (key !== null) pieces.push({ text: key, className: 'json-key' }, { text: ': ' });
+      pieces.push({ text: value, className: color });
     } else {
       const inKey = Math.min(wrappedValue.length, Math.max(0, (key === null ? 0 : key.length + 2) - layout.startInLine(line, part)));
-      pieces.push({ text: clean(wrappedValue.slice(0, inKey)), className: 'json-key' }, { text: clean(wrappedValue.slice(inKey)), className: color });
+      pieces.push({ text: wrappedValue.slice(0, inKey), className: 'json-key' }, { text: wrappedValue.slice(inKey), className: color });
     }
   }
-  if (isFolded) pieces.push({ text: clean(` ${lines.countChildren(line)} … ${lines.textOf(lines.closingLine(line))}`), className: 'quiet' });
+  if (isFolded) pieces.push({ text: ` ${lines.countChildren(line)} … ${lines.textOf(lines.closingLine(line))}`, className: 'quiet' });
   return { label: null, pieces, isBlock, isFolded };
 }
 
@@ -99,14 +99,8 @@ function colorOf(value: string) {
   return char === 0x22 ? 'json-text' : Number.isNaN(char) || char === 0x7b || char === 0x5b || char === 0x7d || char === 0x5d ? undefined : 'json-other';
 }
 
-/** A row has one line. A tab would also be wider than measured. */
+/** A row is drawn in one line. A tab would also be wider than measured. Each character stays one, so the places of a selection fit the text. */
 const clean = (text: string) => text.replace(/[\n\r\t]/g, ' ');
-
-/** The text of `row` as it is drawn. */
-function textOfRow(section: Section, layout: RowLayout, row: number) {
-  const { label, pieces } = piecesOf(section, layout, row);
-  return (label ?? '') + pieces.map((piece) => piece.text).join('');
-}
 
 /** `text` with the matches of the search marked. */
 function marked(text: string, query: RegExp | null): ReactNode {
@@ -138,7 +132,7 @@ const BodyRow = memo(function BodyRow({ section, index, layout, row, top, query,
   const { label, pieces, isBlock, isFolded } = piecesOf(section, layout, row);
   const indent = layout.indentOf(line);
   const { padding, rowHeight } = layout;
-  const kind = section.isNote ? 'note' : section.isReadable ? 'readable' : 'raw';
+  const kind = section.isNote ? 'remark' : section.isReadable ? 'readable' : 'raw';
   return (
     <div
       className={`body-row ${kind} ${isActive ? 'active' : ''} ${isBlock ? 'block' : ''}`}
@@ -153,8 +147,8 @@ const BodyRow = memo(function BodyRow({ section, index, layout, row, top, query,
           style={{ left: indent + 1, top: padding + (rowHeight - 18) / 2 }}
         ><Icon name={isFolded ? 'right' : 'down'} /></button>
       )}
-      {label !== null && <span className="body-label value" style={{ width: Math.max(0, layout.labelWidth - indent) }}>{marked(label, query)}</span>}
-      <span className="body-value">{pieces.map((piece, at) => <span key={at} className={`value ${piece.className ?? ''}`}>{marked(piece.text, query)}</span>)}</span>
+      {label !== null && <span className="body-label value" style={{ width: Math.max(0, layout.labelWidth - indent) }}>{marked(clean(label), query)}</span>}
+      <span className="body-value">{pieces.map((piece, at) => <span key={at} className={`value ${piece.className ?? ''}`}>{marked(clean(piece.text), query)}</span>)}</span>
     </div>
   );
 });
@@ -175,12 +169,14 @@ const isBefore = (a: Point, b: Point) => a.section - b.section || a.row - b.row 
  * not matter. Text can be selected and copied: the rows that hold the selection stay, and copying
  * builds the text from the lines, also of the rows that are not drawn.
  */
-export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, onFold }: {
+export function BodyView({ sections, emptyNote, query, activeMatch, searchStep, labelledBy, onFold }: {
   sections: readonly Section[];
   /** Shown when there are no sections. */
   emptyNote: string;
   query: RegExp | null;
   activeMatch: SectionMatch | null;
+  /** When it changes, the match is shown again, also after the person scrolled away. */
+  searchStep: number;
   /** The id of the tab. */
   labelledBy: string;
   /** A block was opened or closed. */
@@ -196,7 +192,7 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   /** The rows the selection starts and ends in. */
   const [kept, setKept] = useState<readonly Point[]>([]);
-  const shownMatch = useRef<SectionMatch | null>(null);
+  const shownMatch = useRef<{ match: SectionMatch; searchStep: number } | null>(null);
 
   useLayoutEffect(() => {
     const element = scroller.current!;
@@ -302,8 +298,9 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
   // The search went to another match.
   useLayoutEffect(() => {
     const match = activeMatch, shown = shownMatch.current;
-    if (!match || !metrics || !width || (shown && shown.section === match.section && shown.start === match.start && shown.end === match.end)) return;
-    shownMatch.current = match;
+    const isSame = shown?.searchStep === searchStep && shown.match.section === match?.section && shown.match.start === match.start && shown.match.end === match.end;
+    if (!match || !metrics || !width || isSame) return;
+    shownMatch.current = { match, searchStep };
     const section = sections[match.section]!;
     section.reveal(section.lines.lineAt(match.start));
     const layout = section.layoutFor(width, metrics);
@@ -359,19 +356,32 @@ export function BodyView({ sections, emptyNote, query, activeMatch, labelledBy, 
     if (!anchor || !focus) return;
     const [start, end] = isBefore(anchor, focus) <= 0 ? [anchor, focus] : [focus, anchor];
     const text: string[] = [];
+    // Of one line. Both can take several rows, next to each other.
+    let label = '', value = '', isInValue = false;
     for (let index = start.section; index <= end.section; index++) {
       const section = sections[index]!, layout = layouts[index]!;
       const last = index === end.section ? end.row : layout.rowCount - 1;
       for (let row = index === start.section ? start.row : -1; row <= last; row++) {
         if (row < 0 && section.title === null) continue;
         const place = row < 0 ? null : layout.rowAt(row);
-        const shown = place ? textOfRow(section, layout, row) : section.title!;
+        const drawn = place && piecesOf(section, layout, row);
+        const before = drawn?.label ?? '', shown = drawn ? drawn.pieces.map((piece) => piece.text).join('') : section.title!;
         const from = index === start.section && row === start.row ? start.char : 0;
-        const isEnd = index === end.section && row === end.row;
+        const isEnd = index === end.section && row === end.row, to = isEnd ? end.char : Infinity;
         // Whole lines of JSON keep their indent.
-        const indent = place && !section.isReadable && place.part === 0 && from === 0 ? '  '.repeat(section.lines.depthOf(place.line)) : '';
-        text.push(indent + shown.slice(from, isEnd ? end.char : undefined));
-        if (!isEnd && (!place || place.isLast)) text.push('\n');
+        if (place && !section.isReadable && place.part === 0 && from === 0) value += '  '.repeat(section.lines.depthOf(place.line));
+        // A selection that starts in a value takes no label next to it.
+        isInValue ||= from > 0 && from >= before.length;
+        // Without the space that divides them.
+        if (!isInValue) label += before.slice(from, Math.min(to, before.length - 1));
+        value += shown.slice(Math.max(0, from - before.length), Math.max(0, to - before.length));
+        if (isEnd || !place || place.isLast) {
+          text.push(label && value ? `${label} ${value}` : label + value, isEnd ? '' : '\n');
+          label = value = '';
+          isInValue = false;
+        } else if (place.hasBreak) {
+          value += '\n';
+        }
       }
     }
     event.clipboardData.setData('text/plain', copyableOf(text.join('')));

@@ -35,6 +35,8 @@ class _Core {
 
   String? document(String body) => documentOf(body);
 
+  String? operation(String body) => operationOf(body);
+
   /// `{fields: [[name, value]], files: [[name, file name, bytes]]}`
   String? form(String part) {
     final form = formOf(part);

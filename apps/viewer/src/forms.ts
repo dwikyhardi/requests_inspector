@@ -138,7 +138,7 @@ export function fieldsOf(rule: Rule): RuleFields {
     body: isBodyTooLarge(rule) ? '' : json.body ?? '',
     to: textOf(json.to),
     removePrefix: textOf(json.removePrefix),
-    allowed: json.allowed ?? [],
+    allowed: [...new Set((json.allowed ?? []).map((name) => name.toLowerCase()))],
     allowUnchecked: json.allowUnchecked === true,
     kilobits: json.kilobits ?? null,
     failures: textOf(json.failures),
@@ -157,11 +157,15 @@ export const matchOf = ({ method, address, operation, unnamedGraphQL }: MatchFie
 /** `rule` as the fields hold it now. Throws an error that says which field can not be used. */
 export function ruleOf(rule: Rule, fields: RuleFields): Rule {
   const text = (field: string) => field.trim() || null;
-  const milliseconds = () => {
-    const seconds = Number((text(fields.delay) ?? '0').replace(',', '.'));
-    if (!Number.isFinite(seconds) || seconds < 0 || seconds > 3600) throw new Error('The delay must be a number of seconds, up to 3600.');
-    return Math.round(seconds * 1000);
+  /** `value` when it is from 0 to `most`. When the fields are off, because it is offline, a wrong one stays as it was `before`. */
+  const checked = (value: number | null, most: number, before: number, message: string) => {
+    if (value !== null && value >= 0 && value <= most) return value;
+    if (rule.type === 'slow' && fields.offline) return before;
+    throw new Error(message);
   };
+  const milliseconds = () => Math.round(1000 * checked(
+    Number((text(fields.delay) ?? '0').replace(',', '.')), 3600, (rule.json.delay ?? 0) / 1000, 'The delay must be a number of seconds, up to 3600.',
+  ));
   const json: RuleJson = { id: rule.id, type: rule.type, match: matchOf(fields) };
   switch (rule.type) {
     case 'fake': {
@@ -180,8 +184,7 @@ export function ruleOf(rule: Rule, fields: RuleFields): Rule {
       break;
     case 'slow': {
       const delay = milliseconds();
-      const failures = integerOf(text(fields.failures) ?? '0');
-      if (failures === null || failures < 0 || failures > 100) throw new Error('The part that fails must be a number from 0 to 100.');
+      const failures = checked(integerOf(text(fields.failures) ?? '0'), 100, rule.json.failures ?? 0, 'The part that fails must be a number from 0 to 100.');
       Object.assign(json, { delay, kilobits: fields.kilobits, offline: fields.offline, failures });
       break;
     }
@@ -200,16 +203,20 @@ function headersOf(text: string): Record<string, unknown> {
   throw new Error('The headers must be a JSON object, such as {"x-name": "value"}.');
 }
 
-/** How many of the requests of `source` so far a rule with these fields is for. */
+/** How many of the requests of `source` so far a rule with these fields is for, and how many are `unknown`: see `Rule.fits`. */
 export function matchCountOf(type: RuleType, fields: MatchFields, entries: readonly Entry[], source: string) {
   const rule = new Rule({ id: '', type, match: matchOf(fields) });
-  let count = 0, all = 0;
+  let count = 0, unknown = 0, all = 0;
   for (const entry of entries) {
     if (entry.source !== source) continue;
     all++;
-    if (rule.matches(entry)) count++;
+    // The app added it itself, or it is a WebSocket message: no rule changes these.
+    if (entry.viewOnly === 'manual' || entry.viewOnly === 'websocket') continue;
+    const fits = rule.fits(entry);
+    if (fits) count++;
+    else if (fits === null) unknown++;
   }
-  return { count, all, isForAll: rule.match.isForAll };
+  return { count, unknown, all, isForAll: rule.match.isForAll };
 }
 
 /** The names a redirect leaves out, each with where it was found: the allowed ones first, in small letters. */

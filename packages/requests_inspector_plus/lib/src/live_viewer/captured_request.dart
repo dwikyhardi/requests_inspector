@@ -60,6 +60,7 @@ class CapturedExchange {
     this.request, {
     this.responseHeaders,
     this.labels = const [],
+    this.cut = const [],
   });
 
   final CapturedRequest request;
@@ -69,6 +70,9 @@ class CapturedExchange {
 
   /// What was changed from the computer, such as "Edited".
   final List<String> labels;
+
+  /// The parts of which only the first piece is here.
+  final List<String> cut;
 }
 
 /// [RequestMethod] has no HEAD, OPTIONS and so on, and a new value would break

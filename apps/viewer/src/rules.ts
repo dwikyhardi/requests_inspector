@@ -1,6 +1,6 @@
-import { matcherOf, type Matcher } from './dart.ts';
+import { addressOf, matcherOf, operationOf, type Matcher } from './dart.ts';
 import { Lines } from './lines.ts';
-import type { Entry } from './model.ts';
+import { Entry } from './model.ts';
 
 export const ruleTypes = {
   fake: { title: 'Fake the response', stop: 'Stop faking', doing: 'Faking' },
@@ -42,12 +42,12 @@ export class Rule {
     this.match = matcherOf(json.match);
   }
 
-  /** For requests like `entry`, whose `parts` fill in the response. */
+  /** For requests like `entry`, a whole one, whose `parts` fill in the response. */
   static from(type: RuleType, entry?: Entry, parts?: readonly string[]): Rule {
     return new Rule({
       id: newId(),
       type,
-      match: entry ? { method: entry.method, address: entry.url, ...(entry.operation === '' ? { unnamedGraphQL: true } : entry.operation && { operation: entry.operation }) } : {},
+      match: entry ? { method: entry.method, address: entry.isUrlCut ? `${entry.url.slice(0, -1)}*` : entry.url, ...(entry.operation === '' ? { unnamedGraphQL: true } : entry.operation && { operation: entry.operation }) } : {},
       ...(type === 'fake'
         ? {
             status: entry?.status || 200,
@@ -61,8 +61,17 @@ export class Rule {
   get id() { return this.json.id; }
   get type() { return this.json.type; }
 
-  /** Whether a captured request is one this rule is for. */
-  matches(entry: Entry) { return this.match.matches(entry.method, entry.url, entry.query, entry.operation); }
+  /** Whether a captured request is one this rule is for. Null when the phone shortened its address too much to tell. */
+  fits(entry: Entry): boolean | null {
+    const { address, operation: wanted } = this.match;
+    const operation = entry.isOperationCut && wanted?.startsWith(entry.operation!.slice(0, -1)) ? wanted : entry.operation;
+    if (this.match.matches(entry.method, entry.url, entry.query, operation)) return true;
+    const cut = entry.isUrlCut ? entry.url : address?.includes('?') && entry.isQueryCut ? `${entry.url}?${entry.query}` : null;
+    if (!cut || !address || !matcherOf({ ...this.json.match, address: null }).matches(entry.method, entry.url, '', operation)) return false;
+    const known = cut.slice(0, -1).toLowerCase(), start = address.split('*')[0]!;
+    return known.startsWith(start) || start.startsWith(known) ? null : false;
+  }
+  matches(entry: Entry) { return this.fits(entry) === true; }
 
   hasSameMatch(other: Rule) {
     return this.match.method === other.match.method && this.match.address === other.match.address && this.match.operation === other.match.operation
@@ -73,13 +82,21 @@ export class Rule {
   get target() {
     if (this.match.isForAll) return 'all requests';
     const { method, address, operation, unnamedGraphQL } = this.match;
-    return [method, address?.replace(/^https?:\/\/[^/*]+(?=\/)/, ''), operation && `“${operation}”`, unnamedGraphQL && '(GraphQL without a name)'].filter(Boolean).join(' ');
+    // As it was written: the matcher has it in small letters.
+    return [method, address && this.json.match.address!.trim().replace(/^https?:\/\/[^/*]+(?=\/)/i, ''), operation && `“${operation}”`, unnamedGraphQL && '(GraphQL without a name)'].filter(Boolean).join(' ');
   }
 
   /** "Faking GET /orders". */
   get summary() {
     return `${ruleTypes[this.type].doing} ${this.target}${this.type === 'redirect' ? ` to ${this.json.to}` : ''}`;
   }
+}
+
+/** `entry` with the query and the operation that the phone shortened, from its `parts`. Null when they do not have the operation. */
+export function wholeOf(entry: Entry, parts: readonly string[]): Entry | null {
+  const operation = entry.isOperationCut ? operationOf(parts[2]!) : entry.operation;
+  if (entry.isOperationCut && operation === null) return null;
+  return new Entry({ ...entry.json, operation, query: (entry.isQueryCut && addressOf('', parts[1]!).slice(1)) || entry.query });
 }
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;

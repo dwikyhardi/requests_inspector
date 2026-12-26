@@ -129,10 +129,11 @@ test('a broken request from a phone never blanks the page from a dialog', async 
   await viewer.receive({ t: 'paused', items: broken.map((_, key) => ({ ...entry(0), key: `${key}`, isResponse: key === 2, expiresAt: Date.now() + 60_000 })) });
   for (const [key, parts] of broken.entries()) {
     viewer.parts.set(`paused/${key}`, parts);
+    // The message of the one before would stay for some seconds.
+    await page.locator('.message').evaluate((message: HTMLElement) => message.hidePopover());
     await page.locator('.paused').getByRole('button', { name: 'Edit', exact: true }).nth(key).click();
-    await viewer.frame();
-    // Either the editor or a message, and the page around it stays.
-    await page.locator('dialog[open], .message:popover-open').first().waitFor();
+    // Broken headers can still be edited as text. The page around it stays.
+    await (key === 0 ? dialog(page, 'Edit the request') : page.locator('.message:popover-open', { hasText: 'This can not be shown.' })).waitFor();
     await page.keyboard.press('Escape');
     assert.ok(await page.getByRole('button', { name: 'Clear', exact: true }).isVisible(), `parts ${key}`);
   }
@@ -211,8 +212,13 @@ test('the stopper chooses what a phone pauses', async () => {
   await field(stopper, 'Method of requests').selectOption('POST');
   await field(stopper, 'Status of responses').fill('5x034');
   assert.equal(await field(stopper, 'Status of responses').inputValue(), '503');
+  // The phone turned control off in the meantime.
+  viewer.answer = () => ({ error: 'Phone A says no.' });
+  const pause = await sent(viewer, 'pause', () => button(stopper, 'Apply').click());
+  assert.deepEqual({ ...pause, command: undefined }, { t: 'pause', source: 'a', settings: { requests: true, responses: false, method: 'POST', url: 'orders', status: 503 }, command: undefined });
+  await stopper.getByText('Phone A says no.', { exact: true }).waitFor();
+  viewer.answer = () => ({ error: null });
   await button(stopper, 'Apply').click();
-  assert.deepEqual(viewer.sent.at(-1), { t: 'pause', source: 'a', settings: { requests: true, responses: false, method: 'POST', url: 'orders', status: 503 } });
   await stopper.waitFor({ state: 'hidden' });
 });
 
@@ -388,6 +394,11 @@ test('changes: are listed for each phone, with order and files', async () => {
 
   await choose('Slowing down all requests', 'Remove');
   assert.deepEqual(types(), ['fake']);
+  await button(list, 'Files').click();
+  await page.getByRole('menuitem', { name: 'Save to a file…' }).click();
+  const one = dialog(page, 'This file may contain secrets');
+  await one.getByText(/hold this change and its response as/).waitFor();
+  await button(one, 'Cancel').click();
 
   const load = async (content: string) => {
     const chooser = page.waitForEvent('filechooser');
@@ -475,4 +486,83 @@ test('changes: fit in every window, also with large text', async () => {
     await button(list, 'Close').click();
     await page.close();
   }
+});
+
+test('a refusal is said also when its dialog was closed before it came', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  await viewer.receive({ t: 'paused', items: [{ ...entry(0), key: '0', isResponse: false, expiresAt: Date.now() + 60_000 }] });
+  await viewer.receive({ t: 'rules', source: 'a', items: [{ id: 'x', type: 'slow', match: {}, delay: 2000 }] });
+  viewer.answer = () => null;
+  /** Closes `shown` after `action`, before the answer of the phone. */
+  const refuse = async (t: string, shown: Locator, close: string, action: () => Promise<unknown>) => {
+    const { command } = await sent(viewer, t, action);
+    await button(shown, close).click();
+    await shown.waitFor({ state: 'hidden' });
+    await viewer.receive({ t: 'result', command, error: `Refused: ${t} ${command}` });
+    await page.getByText(`Refused: ${t} ${command}`, { exact: true }).waitFor();
+  };
+  await page.locator('.paused').getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = dialog(page, 'Edit the request');
+  await field(editor, 'Headers (JSON)').fill('{"a": 1}');
+  await refuse('resume', editor, 'Back', () => button(editor, 'Continue with changes').click());
+
+  await change(viewer, 'Fake the response');
+  const rule = dialog(page, 'Phone A: Fake the response');
+  await refuse('rules', rule, 'Cancel', () => button(rule, 'Turn on').click());
+
+  await button(page, 'More').click();
+  await page.getByRole('menuitem', { name: 'Changes on Phone A…' }).click();
+  const list = dialog(page, 'Changes on Phone A');
+  await refuse('rules', list, 'Close', () => list.getByRole('switch').click());
+});
+
+test('changes: the warning about *** is there as long as the app gets one', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  viewer.parts.set('requests/30', ['null', 'null', 'null', 'null', '{"x-token":["***"]}', '{"token":"***"}']);
+  await change(viewer, 'Fake the response');
+  const editor = dialog(page, 'Phone A: Fake the response');
+  const warning = editor.getByText(/hid some values/);
+  await warning.waitFor();
+  await field(editor, 'Body').fill('{"token":"made up"}');
+  await warning.waitFor();
+  await field(editor, 'Headers (JSON)').fill('{}');
+  await warning.waitFor({ state: 'detached' });
+});
+
+test('changes: a redirect without an example says why', async () => {
+  const viewer = await openViewer();
+  const { page } = viewer;
+  await change(viewer, 'Redirect to a server');
+  const editor = dialog(page, 'Phone A: Redirect to a server');
+  await editor.getByText(/Type the server to see/).waitFor();
+  await field(editor, 'Address').fill('https://none.example/');
+  await field(editor, 'Server, with or without a path').fill('http://10.0.0.2:8080');
+  await editor.getByText(/No request so far can show an example/).waitFor();
+  assert.equal(await editor.getByText(/Type the server/).count(), 0);
+});
+
+test('changes: a request that the phone shortened makes a rule that fits it', async () => {
+  const url = `https://one.example/${'a'.repeat(7980)}…`, query = `q=${'b'.repeat(498)}…`;
+  const viewer = await openViewer({ entries: [entry(1, { url }), entry(2, { query })] });
+  const { page } = viewer;
+  await change(viewer, 'Slow down');
+  const editor = dialog(page, 'Phone A: Slow down');
+  await field(editor, 'Address').fill('*?*page=2');
+  await editor.getByText('Fits 0 of the 2 requests from this phone so far. Of 2, the address is too long to tell.', { exact: true }).waitFor();
+  await button(editor, 'Cancel').click();
+
+  await choose(viewer, 2);
+  await button(page, 'Change').click();
+  await page.getByRole('menuitem', { name: 'Slow down' }).click();
+  await editor.getByText('Fits 1 of the 2 requests from this phone so far.', { exact: true }).waitFor();
+  const [rule] = rulesIn(await sent(viewer, 'rules', () => button(editor, 'Turn on').click()));
+  assert.equal(rule!.match.address, `${url.slice(0, -1)}*`);
+
+  await button(page, 'Change').click();
+  await page.getByRole('menuitem', { name: 'Edit and send' }).click();
+  const request = dialog(page, 'Edit and send again');
+  await request.getByText('Too long to edit here. It is sent unchanged.', { exact: true }).waitFor();
+  assert.ok(await field(request, 'Address without query parameters').isDisabled());
 });

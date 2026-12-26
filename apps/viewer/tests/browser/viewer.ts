@@ -56,8 +56,10 @@ export interface Viewer {
   gone: Set<string>;
   /** Paths whose large parts the phone did not send in time: they answer 504. */
   late: Set<string>;
-  /** Answers a command of the page. The default answer is that it worked. */
-  answer: (message: Json) => Json;
+  /** Paths that answer 500. */
+  failing: Set<string>;
+  /** Answers a command of the page. The default answer is that it worked. With null the test sends the "result" itself. */
+  answer: (message: Json) => Json | null;
   /** Sends `message` to the page as the command would, and waits until it is drawn. */
   receive(message: Json): Promise<void>;
   /** Ends the connection, as when the command stops. */
@@ -81,6 +83,19 @@ export interface Options {
   expectedErrors?: RegExp;
 }
 
+/** `done`, or an error when it takes too long: node:test itself would wait for ever. */
+async function inTime<T>(done: Promise<T>, what: string, problems: readonly string[] = []): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error([`Waited in vain for ${what}.`, ...problems].join('\n'))), 30_000);
+  });
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Opens the page with `sources` and `entries`, by default two phones and 30 requests. */
 export async function openViewer({ width = 1440, height = 900, sources = [source('a', { name: 'Phone A' }), source('b', { name: 'Phone B' })], entries = someEntries(), textScale = 1, expectedErrors }: Options = {}): Promise<Viewer> {
   const [url, browser] = await Promise.all([pageUrl(), launch()]);
@@ -102,7 +117,7 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
   });
 
   const viewer: Viewer = {
-    page, sent: [], parts: new Map(), gone: new Set(), late: new Set(),
+    page, sent: [], parts: new Map(), gone: new Set(), late: new Set(), failing: new Set(),
     answer: () => ({ error: null }),
     async receive(message) {
       socket?.send(JSON.stringify(message));
@@ -118,7 +133,7 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
       return { name: download.suggestedFilename(), text: readFileSync(await download.path(), 'utf8') };
     },
     clipboard: () => page.evaluate(() => navigator.clipboard.readText()),
-    frame: () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)))),
+    frame: () => inTime(page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)))), 'the page to draw', problems),
   };
 
   let socket: WebSocketRoute | null = null;
@@ -129,13 +144,15 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
     route.onMessage((text) => {
       const message = JSON.parse(String(text)) as Json;
       viewer.sent.push(message);
-      if (message.command !== undefined) route.send(JSON.stringify({ t: 'result', command: message.command, ...viewer.answer(message) }));
+      const answer = message.command === undefined ? null : viewer.answer(message);
+      if (answer) route.send(JSON.stringify({ t: 'result', command: message.command, ...answer }));
     });
     connected();
   });
   await page.route(/\/api\/(requests|paused)\//, (route) => {
     const path = new URL(route.request().url()).pathname.replace('/api/', '');
     const parts = viewer.parts.has(path) ? viewer.parts.get(path) : defaultParts;
+    if (viewer.failing.has(path)) return route.fulfill({ status: 500 });
     return parts === null ? route.fulfill({ status: 404 }) : route.fulfill({ status: viewer.gone.has(path) ? 410 : viewer.late.has(path) ? 504 : 200, body: parts!.join('\n') });
   });
   // The script runs before the page has its <html> element.
@@ -146,7 +163,7 @@ export async function openViewer({ width = 1440, height = 900, sources = [source
   }).observe(document, { childList: true }), textScale);
 
   await page.goto(url);
-  await isConnected;
+  await inTime(isConnected, 'the page to connect', problems);
   await page.waitForSelector('.page');
   if (sources) {
     await viewer.receive({ t: 'sources', items: sources });
@@ -188,8 +205,9 @@ async function build() {
   if (!existsSync(join(app, 'src/generated/core.js'))) throw new Error('Compile the Dart code first: npm run core');
   const folder = mkdtempSync(join(tmpdir(), 'viewer-page-'));
   cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
-  const result = spawnSync('npx', ['vite', 'build', '--outDir', folder, '--emptyOutDir', '--logLevel', 'error'], { cwd: app, encoding: 'utf8' });
-  if (result.status !== 0) throw new Error(`The page did not build:\n${result.stderr}`);
+  // Another file can build at the same time. That is fine, because each has its own folder.
+  const result = spawnSync('npx', ['vite', 'build', '--bypass-lock', '--outDir', folder, '--emptyOutDir', '--logLevel', 'error'], { cwd: app, encoding: 'utf8', timeout: 120_000 });
+  if (result.status !== 0) throw new Error(`The page did not build:\n${result.error?.message ?? result.stderr}`);
   return folder;
 }
 
@@ -199,7 +217,7 @@ function pageUrl() {
     const folder = await build();
     const process: ChildProcess = spawn('dart', ['tool/serve_page.dart', folder], { cwd: viewerPackage, stdio: ['pipe', 'pipe', 'inherit'] });
     cleanups.push(() => void process.stdin!.end());
-    for await (const line of createInterface({ input: process.stdout! })) {
+    for await (const line of createInterface({ input: process.stdout!, signal: AbortSignal.timeout(60_000) })) {
       if (line.startsWith('http')) return line;
     }
     throw new Error('The server of the viewer did not start.');
@@ -208,9 +226,10 @@ function pageUrl() {
 
 let browser: Promise<Browser> | undefined;
 function launch() {
-  return (browser ??= (async () => {
-    const launched = await chromium.launch({ channel: 'chrome' });
-    cleanups.push(() => launched.close());
-    return launched;
-  })());
+  if (!browser) {
+    const launched = (browser = chromium.launch({ channel: 'chrome' }));
+    // Also when the file fails before Chrome is there: an open Chrome would keep the tests running for ever.
+    cleanups.push(async () => (await launched).close());
+  }
+  return browser;
 }

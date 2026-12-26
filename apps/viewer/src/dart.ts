@@ -23,6 +23,7 @@ interface Core {
   copyable(text: string): string;
   decode(json: string): string;
   document(body: string): string | null | undefined;
+  operation(body: string): string | null | undefined;
   form(part: string): string | null | undefined;
   matcher(match: string): Matcher;
 }
@@ -40,6 +41,8 @@ export const copyableOf = (text: string) => core.copyable(text);
 export const decodeOf = (json: string) => core.decode(json);
 /** The GraphQL document in a request body with one field on each line, or null. */
 export const documentOf = (body: string) => core.document(body) ?? null;
+/** The name of the GraphQL operation in a request body, or null. */
+export const operationOf = (body: string) => core.operation(body) ?? null;
 /** The form data in a part, or null when it is something else. */
 export function formOf(part: string): Form | null {
   const form = core.form(part);

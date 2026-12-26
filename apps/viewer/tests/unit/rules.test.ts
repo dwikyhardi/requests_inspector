@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entry, type EntryJson } from '../../src/model.ts';
-import { maxEditableLength, readRules, Rule, writeRules, type RuleJson } from '../../src/rules.ts';
+import { maxEditableLength, readRules, Rule, wholeOf, writeRules, type RuleJson } from '../../src/rules.ts';
 import { json } from './entry.ts';
 
 const entry = (change: Partial<EntryJson> = {}) => new Entry(json({ method: 'GET', url: 'https://one.example/items/30', ...change }));
@@ -95,6 +95,8 @@ test('a summary says what is changed for which requests, without the server', ()
   assert.equal(Rule.from('fake', entry({ method: 'POST', url: 'http://one.example/graphql', operation: 'GetUser' })).summary, 'Faking POST /graphql “GetUser”');
   assert.equal(rule('slow', { operation: 'GetUser' }).summary, 'Slowing down “GetUser”');
   assert.equal(rule('slow', { address: 'https://one.example/graphql', unnamedGraphQL: true }).summary, 'Slowing down /graphql (GraphQL without a name)');
+  // As it was written, although small and capital letters are the same.
+  assert.equal(rule('fake', { address: ' HTTPS://one.example/api/getUser ' }).summary, 'Faking /api/getUser');
   // Without a path, or with a pattern for the server, the server stays.
   assert.equal(rule('fake', { address: 'https://one.example' }).target, 'https://one.example');
   assert.equal(rule('fake', { address: 'https://*.example/items' }).target, 'https://*.example/items');
@@ -132,4 +134,32 @@ test('only a file of rules is loaded', () => {
   ]) {
     assert.throws(() => readRules(text), { message: 'This is not a file with rules of the viewer.' }, text);
   }
+});
+
+/** As the phone shortens a text that is longer than `length`. */
+const short = (text: string, length: number) => `${text.slice(0, length)}…`;
+
+test('a rule from a request with a shortened address or operation fits the real request too', () => {
+  const url = `https://one.example/${'a'.repeat(9000)}/end`, operation = 'Get'.padEnd(250, 'x');
+  const cut = entry({ url: short(url, 8000), operation: short(operation, 200) });
+  const made = Rule.from('slow', wholeOf(cut, ['null', 'null', JSON.stringify({ query: `query ${operation} { a }` }), 'null', 'null', 'null'])!);
+  assert.equal(made.json.match.operation, operation);
+  assert.ok(made.matches(entry({ url, operation })));
+  assert.ok(made.matches(cut));
+  // Without the body nothing says how the name goes on.
+  assert.equal(wholeOf(cut, parts('null', 'null')), null);
+});
+
+test('says when a shortened query can not tell whether a rule fits', () => {
+  const query = `q=${'a'.repeat(600)}&page=2`;
+  const cut = entry({ query: short(query, 500) });
+  const fits = (address: string, change: Partial<RuleJson['match']> = {}) => rule('slow', { address, ...change }).fits(cut);
+  assert.equal(fits('*?*page=2'), null);
+  assert.equal(fits('https://one.example/items/*?q=a*'), true);
+  assert.equal(fits('https://one.example/orders?*page=2'), false);
+  assert.equal(fits('*?*page=2', { method: 'POST' }), false);
+  // Without a "?" the query does not matter.
+  assert.equal(fits('*page=2'), false);
+  const whole = wholeOf(cut, ['null', JSON.stringify({ q: 'a'.repeat(600), page: '2' }), 'null', 'null', 'null', 'null'])!;
+  assert.equal(rule('slow', { address: '*?*page=2' }).fits(whole), true);
 });

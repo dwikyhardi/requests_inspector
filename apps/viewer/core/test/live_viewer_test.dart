@@ -117,11 +117,12 @@ void main() {
   }
 
   Future<void> pause(Map<String, dynamic> settings) async {
-    page.send({
+    final error = await page.command({
       't': 'pause',
       'source': page.source('Phone')['id'],
       'settings': settings,
     });
+    expect(error, isNull);
     await until(
       () =>
           (page.source('Phone')['pause'] as Map)['requests'] ==
@@ -161,6 +162,18 @@ void main() {
   ];
 
   group('connecting', () {
+    test('a long query is in the list, only a very long one is cut', () async {
+      await connect();
+      await dio.get('/a?q=${'x' * 600}&page=2');
+      await dio.get('/b?q=${'x' * 9000}&page=2');
+      await until(() => page.entries.length == 2);
+      final [long, veryLong] = [
+        for (final entry in page.entries.values) entry['query'] as String,
+      ];
+      expect(long, endsWith('&page=2'));
+      expect(veryLong, 'q=${'x' * 7998}…');
+    });
+
     test(
       'a request in the app appears on the computer with its details',
       () async {
@@ -1022,6 +1035,15 @@ void main() {
         await page.command({'t': 'send', 'id': id}),
         contains('Control from computer'),
       );
+      expect(
+        await page.command({
+          't': 'pause',
+          'source': page.source('Phone')['id'],
+          'settings': {'requests': true},
+        }),
+        contains('Control from computer'),
+      );
+      expect(phone.pausesRequests, isFalse);
       expect(api.received, hasLength(1));
     });
 

@@ -4,7 +4,7 @@ import { Button, Check, Dialog, MenuButton, MenuItem, Select, show, showMessage,
 import { formatBytes } from './format.ts';
 import { fieldsOf, foundNamesOf, isBodyTooLarge, matchCountOf, oneLine, ruleOf, speeds, type RuleFields } from './forms.ts';
 import { editableMethods, toggled, whyNotControl, type Entry, type Source } from './model.ts';
-import { readRules, Rule, ruleTypes, writeRules, type RuleType } from './rules.ts';
+import { readRules, Rule, ruleTypes, wholeOf, writeRules, type RuleType } from './rules.ts';
 import { model, useModel } from './store.ts';
 import './dialogs.css';
 
@@ -23,9 +23,11 @@ export async function turnOffRules(source: Source, only?: ReadonlySet<string>): 
 /** Opens the editor for requests like `entry`. An earlier rule for exactly the same requests is changed instead of making a second one. */
 export async function showRuleFor(entry: Entry, parts: string[], type: RuleType): Promise<void> {
   const source = model.sourceOf(entry)!;
-  const rule = Rule.from(type, entry, parts);
+  const whole = wholeOf(entry, parts);
+  if (!whole) return showMessage('The name of this GraphQL operation is too long to make a change from the request.');
+  const rule = Rule.from(type, whole, parts);
   const earlier = source.rules.find((other) => other.type === type && other.hasSameMatch(rule));
-  await showEditor(source, earlier ?? rule, true, entry);
+  await showEditor(source, earlier ?? rule, true, whole);
 }
 
 /** `turnsOn`: saving also turns the rule on. Otherwise it stays as it is. `example` is the request it is made from. */
@@ -60,7 +62,7 @@ function RulesDialog({ source: first, onClose }: { source: Source; onClose: () =
     setError(null);
     const current = model.sourceWithId(first.id) ?? source;
     const problem = await model.setRules(current, rules, active ?? current.activeIds);
-    if (!isOpen.current) return;
+    if (!isOpen.current) return void (problem && showMessage(problem));
     setIsBusy(false);
     setError(problem);
   };
@@ -70,7 +72,7 @@ function RulesDialog({ source: first, onClose }: { source: Source; onClose: () =
     void set(moved);
   };
   const save = async () => {
-    if (await confirmSave(`these ${rules.length} changes and their responses`)) model.saveFile('changes.json', writeRules(rules));
+    if (await confirmSave(rules.length === 1 ? 'this change and its response' : `these ${rules.length} changes and their responses`)) model.saveFile('changes.json', writeRules(rules));
   };
   const load = async () => {
     try {
@@ -153,7 +155,7 @@ function RuleEditor({ source: first, rule, turnsOn, example, onClose }: EditorPr
     setIsSaving(true);
     setError(null);
     const problem = await model.setRules(current, rules, turnsOn ? new Set([...current.activeIds, saved.id]) : current.activeIds);
-    if (!isOpen.current) return;
+    if (!isOpen.current) return void (problem && showMessage(problem));
     if (problem === null) return onClose();
     setIsSaving(false);
     setError(problem);
@@ -193,10 +195,10 @@ function RuleEditor({ source: first, rule, turnsOn, example, onClose }: EditorPr
 
 function MatchCount({ type, method, address, operation, unnamedGraphQL, source }: { type: RuleType; method: string; address: string; operation: string; unnamedGraphQL: boolean; source: string }) {
   const entries = useModel((model) => model.entries);
-  const { count, all, isForAll } = useMemo(() => matchCountOf(type, { method, address, operation, unnamedGraphQL }, entries, source), [type, method, address, operation, unnamedGraphQL, entries, source]);
+  const { count, unknown, all, isForAll } = useMemo(() => matchCountOf(type, { method, address, operation, unnamedGraphQL }, entries, source), [type, method, address, operation, unnamedGraphQL, entries, source]);
   return (
-    <p className={isForAll || count === 0 ? 'warning' : 'quiet'}>
-      {isForAll ? 'This is for every request of the app.' : `Fits ${count} of the ${all} requests from this phone so far.`}
+    <p className={isForAll || count + unknown === 0 ? 'warning' : 'quiet'}>
+      {isForAll ? 'This is for every request of the app.' : `Fits ${count} of the ${all} requests from this phone so far.${unknown ? ` Of ${unknown}, the address is too long to tell.` : ''}`}
     </p>
   );
 }
@@ -209,7 +211,7 @@ const seconds = (text: string) => text.replace(/[^0-9.,]/g, '');
 function FakeFields({ rule, fields, change, example }: FieldsProps) {
   const before = rule.json.body ?? '';
   const isTooLarge = isBodyTooLarge(rule);
-  const wasHidden = useMemo(() => before.includes('"***"'), [before]);
+  const isHidden = useMemo(() => [isTooLarge ? before : fields.body, fields.headers].some((text) => text.includes('***')), [isTooLarge, before, fields.body, fields.headers]);
   return (
     <>
       <h2 className="strong rule-part">The app gets</h2>
@@ -222,7 +224,7 @@ function FakeFields({ rule, fields, change, example }: FieldsProps) {
         ? <p>Body: {formatBytes(before.length)}, too large to edit here. The app gets it as it was.</p>
         : <TextArea className="mono rule-body" label="Body" value={fields.body} onText={(body) => change({ body })} />}
       {example?.cut.includes('responseBody') && <p className="warning">The real body was too large to be sent here, so write your own.</p>}
-      {(fields.body.includes('***') || wasHidden) && (
+      {isHidden && (
         <p className="warning">The phone hid some values as ***. The app will get *** for them, so write made-up values where it needs real ones.</p>
       )}
       <p className="quiet">The real server does not get these requests.</p>
@@ -235,7 +237,7 @@ interface Preview { address: string; headers: string[]; removed?: Record<string,
 
 function RedirectFields({ rule, fields, change, example, source }: FieldsProps) {
   const computer = useModel((model) => model.pairing?.addresses[0]?.split(':')[0] ?? null);
-  const [preview, setPreview] = useState<{ error: string | null; data: Preview | null }>({ error: null, data: null });
+  const [preview, setPreview] = useState<{ error: string | null; data: Preview | null; fitsNone?: boolean }>({ error: null, data: null });
   const { method, address, operation, unnamedGraphQL, to, removePrefix, allowed, allowUnchecked } = fields;
 
   useEffect(() => {
@@ -246,7 +248,7 @@ function RedirectFields({ rule, fields, change, example, source }: FieldsProps) 
       const fits = (entry: Entry) => entry.source === source.id && typed.matches(entry) && model.whyNotSend(entry) === null;
       const shown = !to.trim() ? null : example && fits(example) ? example : model.entries.findLast(fits) ?? null;
       const answer = shown ? await model.previewRedirect(shown, typed) : { error: null };
-      if (isCurrent) setPreview({ error: answer.error, data: (answer.data as Preview | undefined) ?? null });
+      if (isCurrent) setPreview({ error: answer.error, data: (answer.data as Preview | undefined) ?? null, fitsNone: to.trim() !== '' && !shown });
     }, 300);
     return () => {
       isCurrent = false;
@@ -282,7 +284,8 @@ function RedirectFields({ rule, fields, change, example, source }: FieldsProps) 
             ? 'These can be secrets, so they are left out. Choose what the other server may get:'
             : `Authorization, cookies and everything else that can be a secret are left out. ${data
               ? 'There is nothing like that in the example.'
-              : 'Type the server to see what that is in a request the app made already.'}`}
+              : !to.trim() ? 'Type the server to see what that is in a request the app made already.'
+                : preview.fitsNone ? 'No request so far can show an example.' : ''}`}
         </p>
         {[...found].map(([name, places]) => (
           <Check key={name} checked={allowed.includes(name)} onCheck={(isAllowed) => allow(name, isAllowed)}>

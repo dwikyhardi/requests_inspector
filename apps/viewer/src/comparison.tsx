@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { NotThere } from './backend.ts';
 import { compareEntries, maxDifferences, type ComparedSection } from './compare.ts';
 import { Button, Dialog, show } from './controls.tsx';
 import { formatTime } from './format.ts';
@@ -21,8 +22,8 @@ function Comparison({ first, second, onClose }: { first: Entry; second: Entry; o
         const [a, b] = await Promise.all([model.loadParts(first), model.loadParts(second)]);
         const compared = await compareEntries(first, a, second, b);
         setSections(compared);
-      } catch {
-        setError('One of these requests is no longer in the viewer.');
+      } catch (error) {
+        setError(error instanceof NotThere ? 'One of these requests is no longer in the viewer.' : 'These requests can not be compared now.');
       }
     })();
   }, [first, second]);
