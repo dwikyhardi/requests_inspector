@@ -308,6 +308,7 @@ class ViewerServer {
     }
     // Without a page nobody can answer, so the phone must not pause.
     // `bodies`: a large body may stay on the phone until somebody opens it.
+    // `bodies` and `zlib` are read by phones with requests_inspector_plus 1.2.0.
     phone.send({
       't': 'hello',
       'run': _run,
@@ -363,8 +364,7 @@ class ViewerServer {
           phone
             ..control = message['control'] == true
             ..pause = message['pause'] as Map<String, dynamic>
-            ..activeRules = message['rules'] as List? ?? const []
-            ..unnamedGraphQL = message['unnamedGraphQL'] == true;
+            ..activeRules = message['rules'] as List? ?? const [];
           _broadcast(_sourcesMessage());
         case 'resumed':
           if (phone.paused.remove(message['id']) != null) {
@@ -1105,10 +1105,6 @@ class _Phone {
   /// The ids of the rules the phone carries out, as it said last.
   List activeRules = const [];
 
-  /// Whether it knows rules for GraphQL requests without an operation name. An
-  /// older version ignores that condition.
-  bool unnamedGraphQL = false;
-
   /// Bodies asked for that did not come yet, by the number of their request.
   /// `null`: not on the phone.
   final bodies = <int, Completer<Uint8List?>>{};
@@ -1135,7 +1131,6 @@ class _Phone {
     'control': control,
     'pause': pause,
     'activeRules': activeRules,
-    'unnamedGraphQL': unnamedGraphQL,
     'dropped': dropped,
   };
 }

@@ -1818,7 +1818,6 @@ void main() {
 
     test('works for GraphQL requests without an operation name', () async {
       await start();
-      expect(page.source('Phone')['unnamedGraphQL'], isTrue);
       await setRules([
         fake(
           'a',

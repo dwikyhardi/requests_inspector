@@ -121,8 +121,6 @@ export interface Source {
   readonly rules: readonly Rule[];
   /** The ids of the rules that are on, as the phone said last. */
   readonly activeIds: ReadonlySet<string>;
-  /** Whether it knows rules for GraphQL requests without a name. An older version ignores that condition. */
-  readonly unnamedGraphQL: boolean;
   /** How much the clock of this computer is ahead of the phone, or 0 when that is too little to matter. Null until a new request tells. */
   readonly clockOffset: number | null;
   /** How many requests went to each domain. */
@@ -477,7 +475,7 @@ export class ViewerModel {
       ...(this.sourceWithId(item.id) ?? { rules: [], hosts: new Map(), count: 0, clockOffset: null }),
       // The command forgets the rules of a phone that disconnected.
       ...(!item.isPhone && { rules: [] }),
-      isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0, unnamedGraphQL: false,
+      isPhone: false, isOnline: false, control: false, pause: {}, dropped: 0,
       ...item,
       activeIds: new Set(activeRules),
     }));

@@ -286,19 +286,12 @@ test('changes: a rule from a GraphQL request without a name is only for such req
   await change(viewer, 'Slow down');
   const editor = dialog(page, 'Phone A: Slow down');
   const check = editor.getByRole('checkbox', { name: 'Only GraphQL requests without an operation name' });
-  const older = editor.getByText(/older requests_inspector_plus/);
   assert.equal(await check.isChecked(), true);
   await editor.getByText('Fits 2 of the 4 requests from this phone so far.', { exact: true }).waitFor();
 
-  // An older phone ignores the condition. That does not stop the person.
-  await older.waitFor();
   await check.uncheck();
   await editor.getByText('Fits 4 of the 4 requests from this phone so far.', { exact: true }).waitFor();
-  assert.equal(await older.count(), 0);
   await check.check();
-  await older.waitFor();
-  await viewer.receive({ t: 'sources', items: [{ ...source('a', { name: 'Phone A' }), unnamedGraphQL: true }, source('b')] });
-  await older.waitFor({ state: 'hidden' });
 
   // A name takes its place.
   await field(editor, 'Name of the GraphQL operation (optional)').fill('GetCards');
