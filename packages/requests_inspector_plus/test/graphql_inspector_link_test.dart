@@ -5,6 +5,8 @@ import 'package:graphql/client.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:requests_inspector_plus/requests_inspector_plus.dart';
+import 'package:requests_inspector_plus/src/curl_command_generator.dart';
+import 'package:requests_inspector_plus/src/har_generator.dart';
 import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 import 'package:requests_inspector_plus/src/live_viewer/rules.dart';
@@ -182,6 +184,62 @@ void main() {
       final redirected = rule.prepare(request);
       expect('${redirected.address}', 'https://two.example/graphql?tenant=7');
       expect(redirected.removed['query'], {'token'});
+    });
+
+    test('exports the request that was sent, and how long it took', () async {
+      final link = GraphQLInspectorLink(
+        HttpLink(
+          'https://example.com/graphql',
+          defaultHeaders: {'authorization': 'Bearer 1', 'x-token': 'real'},
+          httpClient: MockClient((_) async {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            return http.Response(
+              '{"data":{"a":1}}',
+              200,
+              headers: {'x-frame-options': 'SAMEORIGIN'},
+            );
+          }),
+        ),
+        masker: SensitiveDataMasker(maskedKeys: {'x-token'}),
+      );
+      await link
+          .request(
+            Request(
+              operation: Operation(
+                document: gql(r'query Q($id: ID!) { a(id: $id) }'),
+              ),
+              variables: const {'id': 7},
+            ),
+          )
+          .toList();
+
+      final logged = inspectorController.requestsList.single;
+      expect(
+        logged.receivedTime!.difference(logged.sentTime).inMilliseconds,
+        greaterThanOrEqualTo(49),
+      );
+
+      final command = CurlCommandGenerator(logged).generate();
+      expect(command, contains("-H 'authorization: Bearer 1'"));
+      expect(command, contains("-H 'accept: */*'"));
+      expect(command, contains("-H 'x-token: ***'"));
+      expect(command, isNot(contains('x-frame-options')));
+      expect(command, contains('"variables":{"id":7}'));
+
+      final har = jsonDecode(const HarGenerator().generate(request: logged));
+      final {'request': sent, 'response': received} =
+          (har['log']['entries'] as List).single as Map;
+      expect(sent['headers'], contains(equals({'name': 'x-token', 'value': '***'})));
+      expect('${sent['headers']}', isNot(contains('x-frame-options')));
+      expect(received['headers'], [
+        {'name': 'x-frame-options', 'value': 'SAMEORIGIN'},
+      ]);
+      expect(sent['postData']['mimeType'], 'application/json');
+      expect(jsonDecode(sent['postData']['text']), {
+        'operationName': null,
+        'variables': {'id': 7},
+        'query': contains(r'query Q($id: ID!)'),
+      });
     });
 
     test('with a masker hides secrets of a WebSocket too', () async {

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
@@ -113,8 +114,51 @@ String encodeQuery(dynamic parameters) =>
       )
     : '';
 
+/// The form fields in [body] as Dio sends them.
+///
+/// shortcut: with its default for lists, because the `listFormat` of a request
+/// is not kept; store it when an app that uses another one needs the export.
+String encodeForm(Map body) =>
+    Transformer.urlEncodeMap(body.map((key, value) => MapEntry('$key', value)));
+
+/// Whether [headers] say that the body holds form fields.
+bool isUrlEncoded(dynamic headers) =>
+    headers is Map &&
+    headers.entries.any(
+      (header) =>
+          '${header.key}'.toLowerCase() == Headers.contentTypeHeader &&
+          '${header.value}'.toLowerCase().contains('x-www-form-urlencoded'),
+    );
+
+/// What stands for a [body] that is not text, or `null` for any other. The
+/// computer gets only this text.
+String? binaryNote(dynamic body) => switch (body) {
+  Uint8List() => '<binary data, ${body.length} bytes>',
+  Stream() => '<stream>',
+  String() when RegExp(r'^<(stream|binary data, \d+ bytes)>$').hasMatch(body) =>
+    body,
+  _ => null,
+};
+
+/// The text that is sent for the body of [request], when it is not form data. A
+/// request that was added with only a GraphQL document gets the JSON around it.
+String bodyText(RequestDetails request) {
+  final body = request.requestBody;
+  if (body is Map && isUrlEncoded(request.headers)) return encodeForm(body);
+  if (body is! String) return encodeWire(body);
+  final variables = encodeWire(request.graphqlRequestVars ?? {});
+  return GraphQLHelper.jsonOfDocument(body, variables) ?? body;
+}
+
 String withQuery(String url, String query) =>
     query.isEmpty ? url : '$url${url.contains('?') ? '&' : '?'}$query';
+
+extension SentRequest on RequestDetails {
+  /// This request as it was sent, with masked values. The one of a GraphQL link
+  /// shows the headers of the response and only a part of the body.
+  RequestDetails get sent =>
+      capturedExchanges[this]?.request.forComputer(this) ?? this;
+}
 
 /// A request can not be sent again; [message] says why.
 class SendAgainException implements Exception {

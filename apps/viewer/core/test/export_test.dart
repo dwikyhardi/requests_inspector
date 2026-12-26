@@ -128,7 +128,9 @@ void main() {
       });
       expect(
         of('Form fields')['curl'],
-        contains("--data-raw 'id=12345678901234567890&q=a+b%26c'"),
+        contains(
+          "--data-raw 'id=12345678901234567890&q=a+b%26c&ids=1&ids=2&n'",
+        ),
       );
     });
 
@@ -170,34 +172,28 @@ void main() {
       );
     });
 
-    test(
-      'form fields are form fields in the HAR',
-      () {
-        expect(exchangeOf('Form fields')['request']['postData'], {
-          'mimeType': 'application/x-www-form-urlencoded',
-          'params': [
-            {'name': 'id', 'value': '12345678901234567890'},
-            {'name': 'q', 'value': 'a b&c'},
-          ],
-        });
-      },
-      skip:
-          'har_generator.dart checks for a map before it checks for form '
-          'fields, so they become JSON with every number in quotes',
-    );
+    test('form fields are form fields in the HAR', () {
+      expect(exchangeOf('Form fields')['request']['postData'], {
+        'mimeType': 'application/x-www-form-urlencoded',
+        'params': [
+          {'name': 'id', 'value': '12345678901234567890'},
+          {'name': 'q', 'value': 'a b&c'},
+          {'name': 'ids', 'value': '1'},
+          {'name': 'ids', 'value': '2'},
+          {'name': 'n', 'value': ''},
+        ],
+      });
+    });
 
-    test(
-      'the variables of a GraphQL document keep large numbers in cURL',
-      () {
-        expect(
-          of('GraphQL link with large numbers in the variables')['curl'],
-          contains('"variables":{"id":12345678901234567890,"ratio":1.0}'),
-        );
-      },
-      skip:
-          'curl_command_generator.dart encodes the variables again, so '
-          'detailsOf can only give it decoded numbers, which are rounded',
-    );
+    test('the variables of a GraphQL document keep large numbers', () {
+      const name = 'GraphQL link with large numbers in the variables';
+      const variables = '"variables":{"id":12345678901234567890,"ratio":1.0}';
+      expect(of(name)['curl'], contains(variables));
+      expect(
+        exchangeOf(name)['request']['postData']['text'],
+        contains(variables),
+      );
+    });
   });
 }
 

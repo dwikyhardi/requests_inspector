@@ -36,7 +36,7 @@
     "form": null
   },
   "GraphQL link with large numbers in the variables": {
-    "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":12345678901234567000.0,\"ratio\":1.0},\"query\":\"query GetUser($id: ID!) { user(id: $id) { name } }\"}' -L -k ",
+    "curl": "curl -X POST 'https://api.example/graphql' -H 'content-type: application/json' --data-raw '{\"operationName\":\"GetUser\",\"variables\":{\"id\":12345678901234567890,\"ratio\":1.0},\"query\":\"query GetUser($id: ID!) { user(id: $id) { name } }\"}' -L -k ",
     "address": "https://api.example/graphql",
     "document": "query GetUser($id: ID!) {\nuser(id: $id) {\nname\n}\n}",
     "form": null
@@ -71,7 +71,7 @@
     }
   },
   "Form fields": {
-    "curl": "curl -X POST 'https://example.com/login' -H 'Content-Type: application/x-www-form-urlencoded' --data-raw 'id=12345678901234567890&q=a+b%26c' -L -k ",
+    "curl": "curl -X POST 'https://example.com/login' -H 'Content-type: application/x-www-form-urlencoded' --data-raw 'id=12345678901234567890&q=a+b%26c&ids=1&ids=2&n' -L -k ",
     "address": "https://example.com/login",
     "document": null,
     "form": null

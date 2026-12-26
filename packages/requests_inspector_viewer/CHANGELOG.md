@@ -30,6 +30,14 @@
 - Only a body that starts like a GraphQL document is shown as one. The document
   leaves comments out, keeps an alias and directives on the line of their field,
   and reads texts with brackets in the arguments.
+- cURL and HAR write form fields with lists, nested values or null as the app
+  sent them, and the HAR file has them as form fields. For a body of bytes, the
+  cURL command names a file such as `3-bytes-body.bin` to put it in, and the HAR
+  file has a comment.
+- cURL leaves out `Content-Length` in any spelling, and sends empty headers.
+  Large numbers in the variables of a GraphQL document stay exact.
+- The HAR file has the variables of a request logged as a GraphQL document, no
+  `postData` without a body, and the name of this package.
 
 ## 0.1.0
 

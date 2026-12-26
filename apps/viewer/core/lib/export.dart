@@ -19,13 +19,7 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
   final url = summary['url'] as String;
   final sentAt = DateTime.fromMillisecondsSinceEpoch(summary['sentAt'] as int);
   final decodedHeaders = decodeExactly(headers);
-  final isForm =
-      decodedHeaders is Map &&
-      decodedHeaders.entries.any(
-        (header) =>
-            '${header.key}'.toLowerCase() == 'content-type' &&
-            '${header.value}'.contains('x-www-form-urlencoded'),
-      );
+  final sentBody = _body(body);
   final details = RequestDetails(
     // Without a name the generators make one from the address.
     requestName: name.isEmpty ? null : name,
@@ -34,10 +28,14 @@ RequestDetails detailsOf(Map<String, dynamic> summary, String parts) {
     statusCode: summary['status'] as int?,
     headers: decodedHeaders,
     queryParameters: decodeExactly(query),
-    requestBody: isForm && body.startsWith('{')
+    // Decoded variables would lose large numbers.
+    requestBody: isUrlEncoded(decodedHeaders) && body.startsWith('{')
         ? partFromWire(decodeExactly(body))
-        : _body(body),
-    graphqlRequestVars: jsonDecode(variables),
+        : GraphQLHelper.jsonOfDocument(
+                sentBody,
+                variables == 'null' ? '{}' : variables,
+              ) ??
+              sentBody,
     responseBody: _body(response),
     sentTime: sentAt,
     receivedTime: switch (summary['duration']) {

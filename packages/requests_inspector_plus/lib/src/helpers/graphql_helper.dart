@@ -67,6 +67,16 @@ class GraphQLHelper {
   /// Convenience accessor for the GraphQL query/mutation document.
   static String? extractQuery(dynamic requestBody) => parse(requestBody)?.query;
 
+  /// The JSON a server needs for a [body] that is only a document, or `null` for
+  /// any other body. [variables] is JSON.
+  static String? jsonOfDocument(dynamic body, String variables) {
+    if (body is! String || body.trimLeft().startsWith('{')) return null;
+    final graphql = parse(body);
+    if (graphql == null) return null;
+    return '{"operationName":${jsonEncode(graphql.operationName)},'
+        '"variables":$variables,"query":${jsonEncode(graphql.query)}}';
+  }
+
   static GraphQLRequestInfo? _parseFromFormData(FormData formData) {
     for (final field in formData.fields) {
       if (field.key == 'operations') {

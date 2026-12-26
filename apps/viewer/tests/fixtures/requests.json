@@ -266,9 +266,9 @@
       "againOf": null
     },
     "parts": [
-      "{\"Content-Type\":\"application/x-www-form-urlencoded\"}",
+      "{\"Content-type\":\"application/x-www-form-urlencoded\"}",
       "null",
-      "{\"id\":12345678901234567890,\"q\":\"a b&c\"}",
+      "{\"id\":12345678901234567890,\"q\":\"a b&c\",\"ids\":[1,2],\"n\":null}",
       "null",
       "null",
       "null"

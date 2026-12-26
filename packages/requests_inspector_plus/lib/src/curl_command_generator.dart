@@ -4,14 +4,13 @@ import 'package:dio/dio.dart';
 
 import 'request_details.dart';
 import 'helpers/copyable.dart';
-import 'helpers/graphql_helper.dart';
 import 'live_viewer/captured_request.dart';
-import 'live_viewer/wire.dart';
 
 class CurlCommandGenerator {
   final RequestDetails details;
+  final RequestDetails _sent;
 
-  CurlCommandGenerator(this.details);
+  CurlCommandGenerator(this.details) : _sent = details.sent;
 
   String generate() {
     StringBuffer curlCommand = StringBuffer("curl ");
@@ -32,7 +31,7 @@ class CurlCommandGenerator {
   void _addMethodType(StringBuffer curlCommand) {
     final method = details.methodName;
     if (method == 'WS') throw Exception("Invalid Request Method");
-    if (method == 'HEAD' && details.requestBody == null) {
+    if (method == 'HEAD' && _sent.requestBody == null) {
       // With -X HEAD, curl waits for a body that never comes.
       curlCommand.write('--head ');
     } else {
@@ -43,21 +42,23 @@ class CurlCommandGenerator {
 
   void _addURL(StringBuffer curlCommand) {
     curlCommand.write(
-      _quote(withQuery(details.url, encodeQuery(details.queryParameters))),
+      _quote(withQuery(_sent.url, encodeQuery(_sent.queryParameters))),
     );
     curlCommand.write(' ');
   }
 
   void _addHeaders(StringBuffer curlCommand) {
-    details.headers?.forEach((key, value) {
-      if (key == 'content-length') return;
+    _sent.headers?.forEach((key, value) {
+      // Dio leaves it out.
+      if (value == null) return;
+      final name = '$key'.toLowerCase();
+      if (name == 'content-length') return;
       // curl writes its own for a form, with the boundary it really uses.
-      if (details.requestBody is FormData &&
-          '$key'.toLowerCase() == 'content-type') {
-        return;
-      }
-      final text = value is List ? value.join(', ') : value;
-      curlCommand.write('-H ${_quote('$key: $text')} ');
+      if (_sent.requestBody is FormData && name == 'content-type') return;
+      final text = value is List ? value.join(', ') : '$value';
+      // With `Name:` curl would leave the header out.
+      final header = text.trim().isEmpty ? '$key;' : '$key: $text';
+      curlCommand.write('-H ${_quote(header)} ');
     });
   }
 
@@ -85,51 +86,31 @@ class CurlCommandGenerator {
   }
 
   void _addRequestBody(StringBuffer curlCommand) {
-    if (details.requestBody != null) {
-      final contentType =
-          '${details.headers?['content-type'] ?? details.headers?['Content-Type'] ?? ''}';
-      final body = details.requestBody;
-      if (body is String) {
-        curlCommand.write('--data-raw ${_quote(_textBody(body))} ');
-      } else if (contentType.contains('application/x-www-form-urlencoded') &&
-          body is Map) {
-        final bodyString = body.entries
-            .map(
-              (e) =>
-                  '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value.toString())}',
-            )
-            .join('&');
-        curlCommand.write('--data-raw ${_quote(bodyString)} ');
-      } else if (body is FormData) {
-        for (var mapEntry in body.fields) {
-          // Not -F: it would read a file when the value starts with @ or <.
-          curlCommand.write(
-            '--form-string ${_quote('${mapEntry.key}=${mapEntry.value}')} ',
-          );
-        }
-
-        for (var file in body.files) {
-          // Only the name: the folder is one of the phone. Without this file in
-          // the folder of the terminal curl stops, and sends nothing wrong.
-          final name = (file.value.filename ?? '').split(RegExp(r'[/\\]')).last;
-          // Quoted for curl too, which ends an unquoted name at ; or ,
-          final fileName = name.isEmpty ? 'file' : name.replaceAll('"', r'\"');
-          curlCommand.write('-F ${_quote('${file.key}=@"$fileName"')} ');
-        }
-      } else {
-        curlCommand.write('--data-raw ${_quote(encodeWire(body))} ');
+    final body = _sent.requestBody;
+    if (body == null) return;
+    if (body is FormData) {
+      for (var mapEntry in body.fields) {
+        // Not -F: it would read a file when the value starts with @ or <.
+        curlCommand.write(
+          '--form-string ${_quote('${mapEntry.key}=${mapEntry.value}')} ',
+        );
       }
-    }
-  }
 
-  /// The GraphQL link shows only the document, but a server needs JSON.
-  String _textBody(String body) {
-    final graphql = GraphQLHelper.parse(body);
-    if (graphql == null || body.trimLeft().startsWith('{')) return body;
-    return encodeWire({
-      'operationName': graphql.operationName,
-      'variables': details.graphqlRequestVars ?? {},
-      'query': graphql.query,
-    });
+      for (var file in body.files) {
+        // Only the name: the folder is one of the phone. Without this file in
+        // the folder of the terminal curl stops, and sends nothing wrong.
+        final name = (file.value.filename ?? '').split(RegExp(r'[/\\]')).last;
+        // Quoted for curl too, which ends an unquoted name at ; or ,
+        final fileName = name.isEmpty ? 'file' : name.replaceAll('"', r'\"');
+        curlCommand.write('-F ${_quote('${file.key}=@"$fileName"')} ');
+      }
+    } else if (binaryNote(body) case final note?) {
+      // Only a name for the file: these bytes are not in the command.
+      final length = RegExp(r'\d+').stringMatch(note);
+      final file = length == null ? 'body.bin' : '$length-bytes-body.bin';
+      curlCommand.write('--data-binary ${_quote('@$file')} ');
+    } else {
+      curlCommand.write('--data-raw ${_quote(bodyText(_sent))} ');
+    }
   }
 }
