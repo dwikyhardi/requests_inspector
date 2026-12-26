@@ -37,6 +37,17 @@ void main() {
       }
     });
 
+    test('many long numbers do not freeze the page', () {
+      final pairs = [
+        for (var i = 0; i < 8000; i++)
+          '[106.${123456789011 + i * 10},100.${987654321011 - i * 10}]',
+      ];
+      final watch = Stopwatch()..start();
+      final isFormatted = convert('$pairs').startsWith('[\n  [');
+      expect(isFormatted, isTrue);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
     test('form data has every field and file', () {
       final form = FormData()
         ..fields.addAll(const [
