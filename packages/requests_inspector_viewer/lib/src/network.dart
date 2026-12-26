@@ -25,7 +25,10 @@ Future<List<String>> localAddresses() async {
   return [for (final (_, address) in found) address];
 }
 
-/// Opens [url] in the default browser. Returns whether that worked.
+/// Opens [url] in the default browser. Returns whether that could be started.
+///
+/// Detached, because on Linux `xdg-open` can be the browser itself: then it ends
+/// only when the browser is closed, and Ctrl+C in the terminal would close it.
 Future<bool> openBrowser(Uri url) async {
   final (command, arguments) = switch (Platform.operatingSystem) {
     'macos' => ('open', ['$url']),
@@ -33,7 +36,8 @@ Future<bool> openBrowser(Uri url) async {
     _ => ('xdg-open', ['$url']),
   };
   try {
-    return (await Process.run(command, arguments)).exitCode == 0;
+    await Process.start(command, arguments, mode: ProcessStartMode.detached);
+    return true;
   } on ProcessException {
     return false;
   }

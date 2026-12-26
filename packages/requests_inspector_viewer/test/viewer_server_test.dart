@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:requests_inspector_viewer/src/certificate.dart';
+import 'package:requests_inspector_viewer/src/command.dart';
 import 'package:requests_inspector_viewer/src/memory.dart';
 import 'package:requests_inspector_viewer/src/qr_code.dart';
 import 'package:requests_inspector_viewer/src/store.dart';
@@ -443,6 +444,44 @@ void main() {
       );
     });
 
+    test('a file that can not be read is never replaced', () {
+      Memory.open(file).add(phone(1));
+      final whole = file.readAsStringSync();
+      for (final text in ['{"key": ', '{}', '[]']) {
+        file.writeAsStringSync(text);
+        final memory = Memory.open(file)..add(phone(2));
+        expect(memory.error, contains('--forget-phones'));
+        // The error of a JSON decoder shows a part of the file, and so the key.
+        expect(memory.error, isNot(contains('{')));
+        expect(file.readAsStringSync(), text);
+      }
+      if (!Platform.isWindows) {
+        file.writeAsStringSync(whole);
+        Process.runSync('chmod', ['000', file.path]);
+        final memory = Memory.open(file)..add(phone(2));
+        expect(memory.error, isNotNull);
+        Process.runSync('chmod', ['600', file.path]);
+        expect(file.readAsStringSync(), whole);
+      }
+    });
+
+    test('a running viewer does not bring back what another one forgot', () {
+      final running = Memory.open(file)..add(phone(1));
+      final next = Memory.open(file, forgetsAll: true);
+      expect(next.phones, isEmpty);
+      expect(next.error, isNull);
+      running.add(phone(2));
+      expect(running.error, contains('another viewer'));
+      next.add(phone(3));
+      final saved = Memory.open(file);
+      expect(saved.certificate.fingerprint, next.certificate.fingerprint);
+      expect(saved.phones.map((phone) => phone.name), ['Phone 3']);
+      // A damaged file can be replaced too.
+      file.writeAsStringSync('{');
+      expect(Memory.open(file, forgetsAll: true).error, isNull);
+      expect(Memory.open(file).error, isNull);
+    });
+
     test('starts again when the file is damaged or can not be written', () {
       final old = Memory.open(file)..add(phone(1));
       file.writeAsStringSync('{"key": ');
@@ -741,6 +780,14 @@ void main() {
       socket.destroy();
     },
   );
+
+  test('a letter that is not UTF-8 does not stop the command', () async {
+    final typed = Stream.fromIterable([
+      [0xe9, 10],
+      utf8.encode('q\n'),
+    ]);
+    expect(await linesOf(typed).toList(), ['\ufffd', 'q']);
+  });
 
   test('names can not change the terminal or the page', () {
     expect(ViewerServer.cleanName('\x1b[31mred\x07\u202e', 'x'), '[31mred');

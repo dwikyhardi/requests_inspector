@@ -41,9 +41,10 @@ class KnownPhone {
 class Memory {
   Memory._(this._file, this.certificate, this.phones);
 
-  /// Without a [file], everything is forgotten when the viewer stops.
-  factory Memory.open(File? file) {
-    if (file != null && file.existsSync()) {
+  /// Without a [file], everything is forgotten when the viewer stops. With
+  /// [forgetsAll], a new key and no phones take the place of what it holds.
+  factory Memory.open(File? file, {bool forgetsAll = false}) {
+    if (!forgetsAll && file != null && file.existsSync()) {
       try {
         final json = jsonDecode(file.readAsStringSync());
         return Memory._(
@@ -54,11 +55,17 @@ class Memory {
           ),
           [for (final phone in json['phones'] as List) .fromJson(phone)],
         );
-      } catch (_) {
-        // Damaged. With a new key, phones ask for a code again.
+      } catch (failure) {
+        // Never written over: the phones in it may still be there. Only the
+        // system may say why, because the text of others can hold the key.
+        return Memory._(null, ViewerCertificate.create(), [])
+          ..error =
+              '${failure is FileSystemException ? failure : '${file.path} is '
+                        'damaged'}. Start with --forget-phones to replace it.';
       }
     }
-    return Memory._(file, ViewerCertificate.create(), [])..save();
+    final memory = Memory._(file, ViewerCertificate.create(), []);
+    return memory..save(replacesOther: forgetsAll);
   }
 
   /// In the folder for settings of the person who runs the viewer.
@@ -103,11 +110,16 @@ class Memory {
 
   // shortcut: two viewers at the same time overwrite each other's phones, and a
   // lost phone needs a code again. Merge the lists when people run several.
-  void save() {
+  void save({bool replacesOther = false}) {
     final file = _file;
     if (file == null) return;
     try {
       _makePrivate(file.parent);
+      if (!replacesOther && file.existsSync() && !_isMine(file)) {
+        // Or the key that somebody wanted to end would come back.
+        error = 'another viewer made a new key.';
+        return;
+      }
       // Never half a file, also when the computer stops now.
       File('${file.path}.new')
         ..writeAsStringSync(
@@ -122,6 +134,15 @@ class Memory {
       error = null;
     } on IOException catch (failure) {
       error = '$failure';
+    }
+  }
+
+  bool _isMine(File file) {
+    try {
+      final json = jsonDecode(file.readAsStringSync());
+      return json is Map && json['key'] == certificate.keyPem;
+    } on FormatException {
+      return false;
     }
   }
 

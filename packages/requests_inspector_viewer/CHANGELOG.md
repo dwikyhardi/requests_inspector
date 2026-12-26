@@ -11,6 +11,14 @@
   rounded.
 - Stopping the command while an action waits for the phone no longer ends with an
   error. A long name of a phone never ends in half an emoji.
+- A file with the paired phones that is damaged or can not be read is no longer
+  replaced. The command says so and goes on without it.
+- `--forget-phones` stays done when another viewer is still running, and says that
+  this one accepts the old phones until it stops.
+- A letter typed in a terminal that does not use UTF-8 no longer stops the
+  command.
+- On Linux without a desktop, `q` stops the command also while the browser is
+  open, and Ctrl+C no longer closes that browser.
 - A name with capitals that a loaded rules file allows for a redirect can be
   unchecked.
 - The timeline corrects the wrong clock of a phone also when the page was opened
