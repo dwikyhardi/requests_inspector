@@ -129,10 +129,11 @@ test('a broken request from a phone never blanks the page from a dialog', async 
   await viewer.receive({ t: 'paused', items: broken.map((_, key) => ({ ...entry(0), key: `${key}`, isResponse: key === 2, expiresAt: Date.now() + 60_000 })) });
   for (const [key, parts] of broken.entries()) {
     viewer.parts.set(`paused/${key}`, parts);
+    // The message of the one before would stay for some seconds.
+    await page.locator('.message').evaluate((message: HTMLElement) => message.hidePopover());
     await page.locator('.paused').getByRole('button', { name: 'Edit', exact: true }).nth(key).click();
-    await viewer.frame();
-    // Either the editor or a message, and the page around it stays.
-    await page.locator('dialog[open], .message:popover-open').first().waitFor();
+    // Broken headers can still be edited as text. The page around it stays.
+    await (key === 0 ? dialog(page, 'Edit the request') : page.locator('.message:popover-open', { hasText: 'This can not be shown.' })).waitFor();
     await page.keyboard.press('Escape');
     assert.ok(await page.getByRole('button', { name: 'Clear', exact: true }).isVisible(), `parts ${key}`);
   }

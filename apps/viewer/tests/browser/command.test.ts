@@ -31,12 +31,14 @@ test('the command serves the page, which pairs, under its strict policy', { skip
     rmSync(home, { recursive: true, force: true });
   });
   let url = '', code = '';
-  for await (const line of createInterface({ input: command.stdout! })) {
+  // Ends after a minute too: the command itself never does.
+  for await (const line of createInterface({ input: command.stdout!, signal: AbortSignal.timeout(60_000) })) {
     url ||= line.match(/http:\/\/127\.0\.0\.1:\d+\/\?key=\S+/)?.[0] ?? '';
     code = line.match(/Code\s+(\S+)/)?.[1] ?? code;
     if (url && code) break;
   }
   assert.ok(url.includes(`:${pagePort}/`), 'the page port that was asked for');
+  assert.ok(code, 'a code for the phone');
 
   const browser = await chromium.launch({ channel: 'chrome' });
   after(() => browser.close());
