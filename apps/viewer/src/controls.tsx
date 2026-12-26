@@ -1,5 +1,5 @@
 import { Component, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ComponentProps, KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import type { ComponentProps, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 
 // Material icons, Apache License 2.0.
 const icons = {
@@ -82,8 +82,8 @@ export const Check = ({ onCheck, children, ...props }: CheckProps) => (
 /** Without `children` it needs an `aria-label`. */
 export const Switch = (props: CheckProps) => <Check role="switch" className="switch" {...props} />;
 
-/** Opens `menu` below or above `button`, where there is room. */
-export function openMenu(menu: HTMLElement, button: HTMLElement) {
+/** Opens `menu` below or above `button`, where there is room. Calls `close` when the button moves away, and returns what ends that. */
+export function openMenu(menu: HTMLElement, button: HTMLElement, close: () => void) {
   const at = button.getBoundingClientRect();
   menu.showPopover();
   const below = innerHeight - at.bottom - 14, above = at.top - 14;
@@ -92,6 +92,13 @@ export function openMenu(menu: HTMLElement, button: HTMLElement) {
   menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = isBelow ? `${at.bottom + 6}px` : `${at.top - 6 - menu.offsetHeight}px`;
   menu.focus();
+  const onScroll = (event: Event) => (event.target as Node).contains(button) && close();
+  addEventListener('resize', close);
+  addEventListener('scroll', onScroll, true);
+  return () => {
+    removeEventListener('resize', close);
+    removeEventListener('scroll', onScroll, true);
+  };
 }
 
 /** Moves through the items of a menu, or closes it. */
@@ -112,19 +119,7 @@ export function MenuButton({ label, icon = 'more', tip, children, ...props }: Om
   const menu = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
 
-  useLayoutEffect(() => {
-    if (!isOpen) return;
-    const close = () => setIsOpen(false);
-    // It would stay behind when the button moves away.
-    const onScroll = (event: Event) => (event.target as Node).contains(button.current) && close();
-    openMenu(menu.current!, button.current!);
-    addEventListener('resize', close);
-    addEventListener('scroll', onScroll, true);
-    return () => {
-      removeEventListener('resize', close);
-      removeEventListener('scroll', onScroll, true);
-    };
-  }, [isOpen]);
+  useLayoutEffect(() => (isOpen ? openMenu(menu.current!, button.current!, () => setIsOpen(false)) : undefined), [isOpen]);
 
   const close = () => {
     setIsOpen(false);
@@ -135,8 +130,9 @@ export function MenuButton({ label, icon = 'more', tip, children, ...props }: Om
     ref: button, 'aria-haspopup': 'menu' as const, 'aria-expanded': isOpen,
     // The menu closes itself when the pointer goes down outside. Then the click must not open it again.
     onPointerDown: (event: PointerEvent) => { event.currentTarget.setAttribute('data-was-open', `${isOpen}`); },
-    onClick: () => {
-      const wasOpen = button.current!.getAttribute('data-was-open') === 'true';
+    onClick: (event: MouseEvent) => {
+      // Without a pointer, what is there is from a press that did not become a click.
+      const wasOpen = event.detail > 0 && button.current!.getAttribute('data-was-open') === 'true';
       button.current!.removeAttribute('data-was-open');
       setIsOpen(!wasOpen && !isOpen);
     },

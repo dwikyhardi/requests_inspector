@@ -171,3 +171,46 @@ test('fits in wide, middle and narrow windows', async () => {
     await page.close();
   }
 });
+
+test('a click on another number opens its menu, and a menu closes when its pill moves', async () => {
+  const { page } = await openTimeline([
+    ...[1, 2, 3].map((id) => at(id, 30, `cakes/${id}`)), ...[4, 5].map((id) => at(id, 10, `cakes/${id}`)),
+    ...Array.from({ length: 30 }, (_, i) => at(6 + i, 20, `area${String.fromCharCode(97 + (i % 26)).repeat(3 + Math.floor(i / 26))}`)),
+  ], { height: 500 });
+  const menu = (count: number) => page.getByRole('menu', { name: `${count} requests` });
+  await pill(page, '3 requests').click();
+  await menu(3).waitFor();
+  await pill(page, '2 requests').click();
+  await menu(2).waitFor();
+  assert.equal(await page.getByRole('menu').count(), 1);
+
+  await page.locator('.lanes').evaluate((element) => element.scrollBy(0, 40));
+  await menu(2).waitFor({ state: 'detached' });
+  await page.locator('.lanes').evaluate((element) => element.scrollTo(0, 0));
+  await pill(page, '3 requests').click();
+  await menu(3).waitFor();
+  await page.setViewportSize({ width: 1000, height: 500 });
+  await menu(3).waitFor({ state: 'detached' });
+});
+
+test('moving back before the first request stays at "Now" when that was a moment ago', async () => {
+  const { page, timeline } = await openTimeline([at(1, 5, 'orders')]);
+  await page.locator('.track').first().hover();
+  await page.mouse.wheel(-50, 0);
+  await page.waitForTimeout(100);
+  await timeline.getByText('1 minute ago').waitFor();
+  assert.equal(await timeline.getByRole('button', { name: 'Now' }).count(), 0);
+});
+
+test('a drag ends when the button is released outside the timeline', async () => {
+  const { page, timeline } = await openTimeline([at(1, 300, 'orders'), at(2, 5, 'orders')]);
+  const track = (await page.locator('.track').first().boundingBox())!;
+  await page.mouse.move(track.x + 300, track.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(track.x + 300, 5, { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.move(track.x + 300, track.y + 10);
+  await page.mouse.move(track.x + 500, track.y + 10, { steps: 5 });
+  await page.waitForTimeout(100);
+  await timeline.getByText('1 minute ago').waitFor();
+});
