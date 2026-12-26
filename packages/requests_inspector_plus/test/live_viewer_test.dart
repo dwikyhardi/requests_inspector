@@ -11,6 +11,7 @@ import 'package:requests_inspector_plus/src/har_generator.dart';
 import 'package:requests_inspector_plus/src/live_viewer/captured_request.dart';
 import 'package:requests_inspector_plus/src/live_viewer/live_viewer_panel.dart';
 import 'package:requests_inspector_plus/src/live_viewer/pairing_code.dart';
+import 'package:requests_inspector_plus/src/live_viewer/rules.dart';
 import 'package:requests_inspector_plus/src/live_viewer/unmask.dart';
 import 'package:requests_inspector_plus/src/live_viewer/frame.dart';
 import 'package:requests_inspector_plus/src/live_viewer/wire.dart';
@@ -173,6 +174,44 @@ void main() {
       );
     });
 
+    test('is refused for another server for a nested name too', () {
+      for (final body in [
+        FormData.fromMap({
+          'user': {'password': 'x'},
+        }),
+        {'user[password]': 'x'},
+        _Login('x'),
+      ]) {
+        final request = CapturedRequest(
+          method: 'POST',
+          url: 'https://a.example/x',
+          body: body,
+          masker: masker,
+        );
+        expect(
+          () => request.edited(request.show(), {'url': 'https://b.example/x'}),
+          throwsA(isA<SendAgainException>()),
+        );
+      }
+    });
+
+    test('keeps the hidden values of an object of the app', () {
+      final request = CapturedRequest(
+        method: 'POST',
+        url: 'https://a.example/x',
+        body: _Login('real'),
+        masker: masker,
+      );
+      final edited = request.edited(request.show(), {
+        'requestBody': {'name': 'bob', 'password': '***'},
+      });
+      expect(edited.body, {'name': 'bob', 'password': 'real'});
+      expect(
+        request.edited(request.show(), {'requestMethod': 'PUT'}).body,
+        same(request.body),
+      );
+    });
+
     test('with form data can be sent again, but not edited', () {
       final form = CapturedRequest(
         method: 'POST',
@@ -187,6 +226,59 @@ void main() {
         throwsA(isA<SendAgainException>()),
       );
     });
+  });
+
+  test('a redirect rule leaves nested secret fields out and lists them', () {
+    for (final (body, kept) in [
+      (
+        FormData.fromMap({
+          'user': {'password': 'x', 'name': 'ada'},
+          'user[pin]': MultipartFile.fromBytes([1]),
+        }),
+        (dynamic sent) =>
+            sent.fields.single.key == 'user[name]' && sent.files.isEmpty,
+      ),
+      (
+        {'user[password]': 'x', 'user[pin]': 'y', 'a': 1},
+        (dynamic sent) => sent.length == 1 && sent['a'] == 1,
+      ),
+      (
+        _WritesItself('{"password":"x","pin":"y","a":1}'),
+        (dynamic sent) => sent == '{"a":1}',
+      ),
+    ]) {
+      final request = CapturedRequest(
+        method: 'POST',
+        url: 'https://a.example/x',
+        body: body,
+      );
+      final sent = RedirectRule({
+        'id': 'r1',
+        'type': 'redirect',
+        'to': 'https://b.example',
+        'allowUnchecked': true,
+      }).prepare(request);
+      expect(kept(sent.body), isTrue);
+      expect(sent.removed['body'], {'password', 'pin'});
+    }
+  });
+
+  test('a redirect rule refuses an object that becomes plain text', () {
+    final rule = RedirectRule({
+      'id': 'r1',
+      'type': 'redirect',
+      'to': 'https://b.example',
+    });
+    expect(
+      () => rule.prepare(
+        CapturedRequest(
+          method: 'POST',
+          url: 'https://a.example/x',
+          body: _WritesItself('password=x'),
+        ),
+      ),
+      throwsA(isA<RuleException>()),
+    );
   });
 
   group('the copy for the computer', () {
@@ -453,4 +545,21 @@ void main() {
       expect(find.byType(LiveViewerPanel), findsNothing);
     });
   });
+}
+
+class _Login {
+  _Login(this.password);
+
+  final String password;
+
+  Map<String, dynamic> toJson() => {'name': 'ada', 'password': password};
+}
+
+/// An object whose `toJson` gives JSON text.
+class _WritesItself {
+  _WritesItself(this.text);
+
+  final String text;
+
+  String toJson() => text;
 }

@@ -1,3 +1,11 @@
+## Unreleased
+
+- **Security:** `SensitiveDataMasker` now also masks form data, objects with `toJson`, and nested names such as `user[password]`. Before, these values were shown in the inspector or sent to the computer in clear, and a redirect rule could pass nested form fields to the other server. The real request is still never changed. A redirect rule refuses an object that becomes plain text, unless the rule allows bodies that can not be checked.
+- **Security:** `GraphQLInspectorLink` and `addNewRequest` take an optional `masker`. The one of the Dio interceptor never applied to them, although the README said that the computer gets masked values. Pass it there too.
+- `Proxy-Authorization` is masked by default.
+- `SensitiveDataMasker.mask` returns a masked copy of `FormData`, no longer the same object.
+- The query in the address of a GraphQL link is shown as query parameters, and a redirect rule sends it along.
+
 ## 1.2.0
 
 - See the requests of your app live in the browser of a computer, over the local network (Wi-Fi), with the companion command [`requests_inspector_viewer`](https://pub.dev/packages/requests_inspector_viewer). On the computer, run `dart pub global activate requests_inspector_viewer` and then `requests_inspector_viewer`. In the app, open the inspector, choose **Show on a computer** in its menu (⋮), type the address and the code the command shows, and press **Connect**. Nothing is sent before that. The code lets the phone check that it talks to the right computer. It is needed once: after that the phone connects again by itself (after a restart of the app only on Android and iOS). Not available on the web.

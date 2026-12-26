@@ -150,9 +150,10 @@ start switched off. Such a file can hold secrets from the responses you faked.
 
 ## Good to know
 
-- **You see what the phone shows.** Values are not hidden, unless the app uses a
-  `SensitiveDataMasker`: then the viewer gets the masked values. The real values
-  stay on the phone. It puts them back by itself when you send a request again or
+- **You see what the phone shows.** Values are not hidden, unless the app gave a
+  `SensitiveDataMasker` to whatever recorded the request: the Dio interceptor,
+  `GraphQLInspectorLink` or `addNewRequest`. Then the viewer gets the masked
+  values. The real values stay on the phone. It puts them back by itself when you send a request again or
   edit it, and refuses when it can not be sure which value belongs where.
 - **Sending a request again is real.** It can repeat a payment or an order, so
   the viewer always asks first and never repeats anything by itself.

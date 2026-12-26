@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,13 +85,101 @@ void main() {
       expect(masked['token'], '<redacted token>');
     });
 
-    test('leaves FormData untouched', () {
-      final masker = SensitiveDataMasker(maskedKeys: {'token'});
-      final formData = FormData.fromMap({'token': 'abc'});
+    test('masks a copy of FormData and leaves the original alone', () {
+      final masker = SensitiveDataMasker(maskedKeys: {'token', 'password'});
+      final formData = FormData.fromMap({
+        'token': 'abc',
+        'user': {'password': 'nested', 'name': 'ada'},
+        'tags': ['a', 'b'],
+        'meta': '{"token":"in json"}',
+        'photo': MultipartFile.fromBytes([1, 2], filename: 'a.png'),
+        'user[token]': MultipartFile.fromBytes([3], filename: 'secret.key'),
+      });
+      List<(String, String)> fieldsOf(FormData data) => [
+        for (final field in data.fields) (field.key, field.value),
+      ];
+      final before = fieldsOf(formData);
 
-      final masked = masker.mask(formData);
+      final masked = masker.mask(formData) as FormData;
 
-      expect(identical(masked, formData), isTrue);
+      expect(fieldsOf(masked), [
+        ('token', '***'),
+        ('user[password]', '***'),
+        ('user[name]', 'ada'),
+        ('tags', 'a'),
+        ('tags', 'b'),
+        ('meta', '{"token":"***"}'),
+        ('user[token]', '***'),
+      ]);
+      expect(masked.files.single.value.filename, 'a.png');
+      expect(fieldsOf(formData), before);
+      expect(formData.files, hasLength(2));
+      expect(formData.isFinalized, isFalse);
+    });
+
+    test('masks the parts of a nested name', () {
+      expect(
+        SensitiveDataMasker().mask({
+          'user[token]': 'a',
+          'Password[]': 'b',
+          'user[tokens]': 'c',
+          'pinned': 'd',
+        }),
+        {
+          'user[token]': '***',
+          'Password[]': '***',
+          'user[tokens]': 'c',
+          'pinned': 'd',
+        },
+      );
+    });
+
+    test('gives a custom builder the part of a nested name that matched', () {
+      final masker = SensitiveDataMasker(
+        maskedKeys: {'card'},
+        maskValueBuilder: (key, value) => key == 'Card' ? '#' : value,
+      );
+      expect(masker.mask({'user[Card]': 'secret'}), {'user[Card]': '#'});
+    });
+
+    test('masks what an object becomes as JSON', () {
+      final masker = SensitiveDataMasker();
+      final login = _Login('ada', 'hunter2');
+      const masked = {'user': 'ada', 'password': '***'};
+
+      expect(masker.mask(login), masked);
+      expect(masker.mask({'login': login}), {'login': masked});
+      expect(masker.mask({login}), [masked]);
+      expect(login.password, 'hunter2');
+    });
+
+    test('masks the headers object of Dio', () {
+      final headers = Headers.fromMap({
+        'set-cookie': ['a', 'b'],
+        'etag': ['1'],
+      });
+
+      expect(SensitiveDataMasker().mask(headers), {
+        'set-cookie': '***',
+        'etag': ['1'],
+      });
+      expect(headers['set-cookie'], ['a', 'b']);
+    });
+
+    test('leaves bytes and other types alone', () {
+      for (final value in [
+        Uint8List.fromList([1, 2]),
+        DateTime(2026),
+        const Stream<List<int>>.empty(),
+      ]) {
+        expect(SensitiveDataMasker().mask(value), same(value));
+      }
+    });
+
+    test('masks the proxy credentials by default', () {
+      expect(SensitiveDataMasker().mask({'Proxy-Authorization': 'Basic x'}), {
+        'Proxy-Authorization': '***',
+      });
     });
 
     test('disabled masker (empty keys) returns data unchanged', () {
@@ -103,4 +192,13 @@ void main() {
       expect(masker.isEnabled, isFalse);
     });
   });
+}
+
+class _Login {
+  _Login(this.user, this.password);
+
+  final String user;
+  final String password;
+
+  Map<String, dynamic> toJson() => {'user': user, 'password': password};
 }

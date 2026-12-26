@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:collection/collection.dart';
 
+import '../helpers/masked_names.dart';
 import '../helpers/sensitive_data_masker.dart';
 
 /// A masked value such as `***` would have been sent to a real server.
@@ -48,8 +49,7 @@ class _Unmask {
     return _merge(real, shown, edited, 'value');
   }
 
-  bool _isMaskedKey(Object? key) =>
-      _masker.maskedKeys.contains(key?.toString().toLowerCase());
+  bool _isMaskedKey(Object? key) => isMaskedName(_masker.maskedKeys, key);
 
   void _collectMasks(dynamic shown) {
     if (shown is Map) {
@@ -66,6 +66,7 @@ class _Unmask {
 
   dynamic _merge(dynamic real, dynamic shown, dynamic edited, String field) {
     if (_equals.equals(shown, edited)) return real;
+    real = jsonOf(real);
 
     if (real is Map && shown is Map && edited is Map) {
       return <String, dynamic>{
