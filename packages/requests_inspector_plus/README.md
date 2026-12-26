@@ -156,7 +156,7 @@ networkLogEnabled.value = true;
 
 ### If you don't use `Dio` then don't worry
 
-In your API request just add a new `RequestDetails` using `RequestInspectorController` filled with the API data.
+In your API request just add a new `RequestDetails` using `InspectorController` filled with the API data.
 
 ```dart
 InspectorController().addNewRequest(
@@ -181,7 +181,7 @@ Future<List<Post>> fetchPosts() async {
   final params = {'userId': 1};
 
   final response = await dio.get(
-    '[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)',
+    'https://jsonplaceholder.typicode.com/posts',
     queryParameters: params,
   );
 
@@ -192,7 +192,7 @@ Future<List<Post>> fetchPosts() async {
     RequestDetails(
       requestName: 'Posts',
       requestMethod: RequestMethod.GET,
-      url: '[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)',
+      url: 'https://jsonplaceholder.typicode.com/posts',
       queryParameters: params,
       statusCode: response.statusCode ?? 0,
       responseBody: response.data,
@@ -208,7 +208,7 @@ b. Using `RequestsInspectorInterceptor`.
 ```dart
 Future<List<Post>> fetchPosts() async {
   final dio = Dio()..interceptors.add(RequestsInspectorInterceptor());
-  final response = await dio.get('[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)');
+  final response = await dio.get('https://jsonplaceholder.typicode.com/posts');
 
   final postsMap = response.data as List;
   final posts = postsMap.map((postMap) => Post.fromMap(postMap)).toList();
@@ -231,14 +231,13 @@ you jus need to wrap your normal `HttpLink` with our `GraphQLInspectorLink` and 
 **Example:**
 
 ```dart
- Future<List<Post>> fetchPostsGraphQlUsingGraphQLFlutterInterceptor() async {
- Future<List<Post>> fetchPostsGraphQlUsingGraphQLFlutterInterceptor() async {
+Future<List<Post>> fetchPostsGraphQlUsingGraphQLFlutterInterceptor() async {
   final client = GraphQLClient(
     cache: GraphQLCache(),
     link: Link.split(
       (request) => request.isSubscription,
       GraphQLInspectorLink(WebSocketLink('ws://graphqlzero.almansi.me/api')),
-      GraphQLInspectorLink(HttpLink('[https://graphqlzero.almansi.me/api](https://graphqlzero.almansi.me/api)')),
+      GraphQLInspectorLink(HttpLink('https://graphqlzero.almansi.me/api')),
     ),
   );
   const query = r'''query {
@@ -253,9 +252,9 @@ you jus need to wrap your normal `HttpLink` with our `GraphQLInspectorLink` and 
   final result = await client.query(options);
   if (result.hasException) {
     log(result.exception.toString());
-  } else {
-    log(result.data.toString());
+    return [];
   }
+  log(result.data.toString());
   var post = Post.fromMap(result.data?['post']);
   return [post];
 }
@@ -291,7 +290,7 @@ Widget build(BuildContext context) {
     // ...
 ```
 
-- Second, just enable it from Inspector and it will stop all your requests and responses.
+- Second, just enable it from Inspector and it will stop the requests and responses of every `Dio` that has the `RequestsInspectorInterceptor`. Requests of the `GraphQLInspectorLink`, and those you add with `addNewRequest`, are never stopped.
 
 A dialog sends what its fields show: an emptied field means none, and fields you do not touch keep the exact value of your app. Text that can not be read, such as invalid JSON, shows an error and is not sent. Form data is edited as a list, `[{"name": "value"}]`; its files are sent unchanged.
 
@@ -462,7 +461,7 @@ So you can specify `showInspectorOn` with `ShowInspectorOn.LongPress`.
 void main() {
   runApp(const RequestsInspector(
     enabled: true,
-    showInspectorOn: ShowInspectorOn.LongPress
+    showInspectorOn: ShowInspectorOn.LongPress,
     child: MyApp(),
   ));
 }
@@ -617,7 +616,8 @@ To add yourself as a contributor, simply follow the contribution guidelines and 
 GitHub Actions runs CI on pull requests and pushes to `main`, followed by
 automatic version tagging and OIDC publishing to
 pub.dev. CI tests the library, example and release script with Flutter 3.50.0.
-Existing analyzer info notices are allowed; errors and warnings fail CI.
+Analyzer errors and warnings fail CI. Info notices are allowed in the library only,
+not in the example, the viewer or its core.
 
 One-time setup:
 
@@ -633,7 +633,7 @@ To release, update `version` in `packages/requests_inspector_plus/pubspec.yaml`
 and add its changelog entry, then
 merge to `main`. After CI succeeds, **Auto Tag Release** skips already published
 versions, validates an unpublished version with `flutter pub publish --dry-run`,
-and pushes `requests_inspector_plus-v<version>`. **Publish requests_inspector_plus**
+and pushes `requests_inspector_plus-v<version>`. **Publish to pub.dev**
 checks that the tag matches the pubspec and belongs to `main`, then publishes via
 the official Dart reusable workflow with OIDC.
 
@@ -652,13 +652,13 @@ instead; existing tags are never moved.
 - [x] Collapsable separated sections.
 - [x] Click to Copy Content of each section.
 - [x] 'WillPopScope' is deprecated and shouldn't be used. Use PopScope instead. The Android predictive back feature will not work with WillPopScope.
-- [ ] Add search inside the request details page.
+- [x] Add search inside the request details page.
 - [ ] Add Http Interceptor.
 
 ---
 
 ## 📃 License
 
-This project is licensed under the MIT License - see the [LICENSE](https://www.google.com/search?q=LICENSE) file for details.
+This project is licensed under the MIT License - see the [LICENSE](https://github.com/dwikyhardi/requests_inspector/blob/main/packages/requests_inspector_plus/LICENSE) file for details.
 
 ## 🎉 Thank you for using Requests Inspector!
