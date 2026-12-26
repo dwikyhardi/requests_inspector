@@ -883,10 +883,10 @@ void main() {
       expect(page.lastStatus, HttpStatus.gone);
     });
 
-    /// A viewer that says only [hello], and what reached it: each frame as it
-    /// came, unpacked.
     final states = <Map<String, dynamic>>[];
 
+    /// A viewer that says only [hello], and what reached it: each frame as it
+    /// came, unpacked.
     Future<List<(Uint8List, Map<String, dynamic>, String)>> otherViewer(
       Map<String, dynamic> hello,
     ) async {
@@ -965,7 +965,7 @@ void main() {
       await sent;
     });
 
-    test('come from a phone that says what viewer 0.1.0 asks for', () async {
+    test('follow a message with the flag that viewer 0.1.0 reads', () async {
       states.clear();
       await otherViewer({'watched': true});
       await until(() => states.isNotEmpty);
