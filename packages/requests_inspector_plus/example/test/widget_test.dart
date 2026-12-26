@@ -29,4 +29,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(refreshes, 1);
   });
+
+  // Every request of a widget test gets status 400 with an empty body.
+  testWidgets('A failed fetch ends the spinner', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Empty list (error)'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(find.text('Empty list (error)'), findsOneWidget);
+  });
+
+  testWidgets('A failed GraphQL query gives no posts', (tester) async {
+    await tester.runAsync(() async {
+      expect(await fetchPostsGraphQlUsingGraphQLFlutterInterceptor(), isEmpty);
+      expect(
+        await fetchPostsGraphQlWithVariablesUsingGraphQLFlutterInterceptor(),
+        isEmpty,
+      );
+    });
+  });
 }
