@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 - When a phone comes back before its old connection ended, a waiting action says
   that it may be lost, and a body that was asked for still comes.
@@ -9,7 +9,7 @@
   only once. A phone that pairs again keeps its place in the list.
 - The note in place of binary data, such as `<binary data, 5 bytes>`, is no longer
   used as the body of a fake response or an edited request, or as the response in
-  a HAR file. Needs the next version of `requests_inspector_plus` in the app.
+  a HAR file. Needs `requests_inspector_plus` 1.4.0 or later in the app.
 - A whole number over 64 bits typed in the editor is refused, instead of sent
   rounded.
 - Stopping the command while an action waits for the phone no longer ends with an

@@ -1,6 +1,6 @@
 name: requests_inspector_viewer
 description: See the API requests of your Flutter app live on your computer. The companion command of the requests_inspector_plus package.
-version: 0.1.0
+version: 0.1.1
 homepage: https://github.com/dwikyhardi/requests_inspector
 repository: https://github.com/dwikyhardi/requests_inspector/tree/main/packages/requests_inspector_viewer
 topics:
