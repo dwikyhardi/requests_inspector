@@ -142,5 +142,12 @@ dynamic _keepUnchanged(dynamic original, dynamic edited) {
         _keepUnchanged(original[i], edited[i]),
     ];
   }
+  if (original is List && edited is List) {
+    // Items were added or removed, so only their text says which is which.
+    final byText = {
+      for (final item in original) jsonEncode(_plain(item)): item,
+    };
+    return [for (final item in edited) byText[jsonEncode(item)] ?? item];
+  }
   return edited;
 }

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:requests_inspector_plus/requests_inspector_plus.dart';
+import 'package:requests_inspector_plus/src/helpers/editable_text.dart';
 
 /// Remembers what really leaves the app, and answers with [reply].
 class _Network implements HttpClientAdapter {
@@ -360,6 +361,17 @@ void main() {
       expect((sent['a'] as Map)['dates'], [same(date)]);
       expect((sent['a'] as Map)['x'], 'new');
       expect('${sent['n']}', '1.0');
+    });
+
+    test('keeps the other values of a list when an item is added', () {
+      final date = DateTime(2020);
+      final file = MultipartFile.fromBytes([1]);
+      final body = {
+        'list': [date, file],
+      };
+      final text = textToEdit(body).replaceFirst('[', '["new",');
+      final list = readEditedBody(body, text)['list'] as List;
+      expect(list, ['new', date, same(file)]);
     });
 
     testWidgets('does not offer to edit bytes', (tester) async {
