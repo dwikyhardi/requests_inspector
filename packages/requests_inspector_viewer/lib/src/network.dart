@@ -14,7 +14,7 @@ Future<List<String>> localAddresses() async {
   int rank((String, String) entry) {
     final (name, address) = entry;
     final isReal = RegExp(
-      r'^(en|eth|wl|wi-?fi|ethernet)',
+      r'^(en|eth|wl|wi-?fi)',
       caseSensitive: false,
     ).hasMatch(name);
     final isHome = address.startsWith('192.168.');

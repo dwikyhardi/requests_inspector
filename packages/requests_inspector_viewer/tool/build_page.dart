@@ -87,10 +87,8 @@ String _licenses(Uri package, Uri app) {
   final names = roots.keys.toList()
     ..sort((a, b) => '${roots[b]}'.length - '${roots[a]}'.length);
   final dart = <String>{};
-  var usesSdk = false;
   for (final input in inputs) {
     if (input.startsWith('org-dartlang-sdk:') || input.startsWith('$sdk')) {
-      usesSdk = true;
       continue;
     }
     final name = names.firstWhere(
@@ -100,7 +98,7 @@ String _licenses(Uri package, Uri app) {
     // apps/viewer/core is the page itself.
     if (roots[name] != config.resolve('../')) dart.add(name);
   }
-  if (usesSdk) sections['Dart SDK'] = read(sdk.resolve('LICENSE'));
+  sections['Dart SDK'] = read(sdk.resolve('LICENSE'));
   for (final name in dart.toList()..sort()) {
     final license = File.fromUri(roots[name]!.resolve('LICENSE'));
     if (!license.existsSync()) throw StateError('$name has no LICENSE file');

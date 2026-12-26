@@ -37,7 +37,6 @@ class ViewerServer {
     Directory? page,
     String? computerName,
     Pairing Function(String fingerprint)? createPairing,
-    Store? store,
     Memory? memory,
   }) async {
     memory ??= Memory.open(null);
@@ -63,7 +62,7 @@ class ViewerServer {
       (createPairing ?? Pairing.new)(certificate.fingerprint),
       cleanName(computerName ?? Platform.localHostname, 'computer'),
       page == null ? const {} : _listFiles(page),
-      store ?? Store(),
+      Store(),
       memory,
     );
     phoneServer
@@ -167,8 +166,6 @@ class ViewerServer {
       _pageServer.close(force: true),
     ]);
   }
-
-  // Phones -----------------------------------------------------------------
 
   Future<void> _onPhoneRequest(HttpRequest request) async {
     try {
@@ -433,10 +430,7 @@ class ViewerServer {
     _newEntriesTimer ??= Timer(const Duration(milliseconds: 100), () {
       _newEntriesTimer = null;
       if (_removedIds.isNotEmpty) {
-        _broadcast({
-          't': 'removed',
-          'ids': [..._removedIds],
-        });
+        _broadcast({'t': 'removed', 'ids': _removedIds});
         _removedIds.clear();
       }
       _newEntries.removeWhere((entry) => _store[entry.id] == null);
@@ -512,8 +506,6 @@ class ViewerServer {
     final used = {for (final entry in _store.entries) entry.source};
     _sessions.removeWhere((id, _) => !used.contains(id));
   }
-
-  // Page -------------------------------------------------------------------
 
   Future<void> _onPageRequest(HttpRequest request) async {
     try {
@@ -643,7 +635,7 @@ class ViewerServer {
           return null;
         },
       );
-      if (identical(phone.bodies[number], answer)) phone.bodies.remove(number);
+      phone.bodies.remove(number);
       if (parts == null || _store[entry.id] == null) return isLate;
       _store.replaceParts(entry, parts);
       entry.summary.remove('onPhone');
@@ -749,7 +741,7 @@ class ViewerServer {
     }
   }
 
-  void _broadcastAll() => _pages.toList().forEach(_sendAll);
+  void _broadcastAll() => _pages.forEach(_sendAll);
 
   void _broadcast(Map<String, dynamic> message) {
     if (_pages.isEmpty) return;
@@ -1001,8 +993,6 @@ class ViewerServer {
       }
     });
   }
-
-  // Helpers ----------------------------------------------------------------
 
   Future<void> _reply(
     HttpRequest request,
