@@ -111,9 +111,7 @@ class RequestDetailsPage extends StatelessWidget {
           children: [
             _buildExpandableSection(
               context: context,
-              txtCopy: JsonPrettyConverter().convert(graphqlInfo == null
-                  ? request.url
-                  : graphqlInfo.operationName),
+              txtCopy: graphqlInfo?.operationName ?? request.url,
               titleWidget: _buildRequestNameAndStatus(
                 method: request.methodName,
                 requestName: request.requestName,

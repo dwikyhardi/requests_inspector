@@ -18,6 +18,13 @@
 - Edited GraphQL variables of a request that was paused from the computer are sent.
 - The **Dark Mode** switch in the menu of the inspector moves when you tap it.
 - The tree view of a GraphQL query highlights matches in the names of its blocks too. While you search, tapping such a name selects text; the arrow folds the block.
+- Copied, shared and shown text:
+  - A text is copied and shown as it is, without quotes and escapes. JSON in a text is formatted.
+  - Form data lists every field and file, also when names repeat.
+  - Objects with `toJson` and values such as dates are shown as JSON at every depth. Before, some of them broke the page or were shown as `Instance of`. A response that is only a number or a bool opens too.
+  - Copying the title of a GraphQL request without a name gives its address, not an empty text.
+  - The tree view tells the text `"[]"` from an empty list, and shows the size of small files.
+- The search of the list no longer fails on a response that is not JSON, such as a stream, and no longer finds `null` in requests without a response.
 
 ## 1.2.0
 

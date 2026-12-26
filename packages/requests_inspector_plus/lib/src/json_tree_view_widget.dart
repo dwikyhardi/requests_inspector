@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'helpers/editable_text.dart';
 import 'shared_widgets/highlighted_text.dart';
 import 'helpers/search_helper.dart';
 import 'inspector_controller.dart';
@@ -27,11 +28,17 @@ class JsonTreeView extends StatelessWidget {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: _buildNode(
-        data,
+        nodeOf(data),
         currentOffset: matchIndexOffset,
         isRoot: true,
       ),
     );
+  }
+
+  /// What the tree shows for [data]: like the text view, only what JSON has.
+  static dynamic nodeOf(dynamic data) {
+    if (data is! FormData) return plainJson(data);
+    return data.fields.isEmpty && data.files.isEmpty ? const {} : data;
   }
 
   Widget _buildNode(
@@ -73,7 +80,7 @@ class JsonTreeView extends StatelessWidget {
     bool isRoot = false,
   }) {
     if (map.isEmpty) {
-      return _buildLeafNode(keyName, '{}', currentOffset);
+      return _buildLeafNode(keyName, const {}, currentOffset);
     }
 
     final children = <Widget>[];
@@ -113,7 +120,7 @@ class JsonTreeView extends StatelessWidget {
     bool isRoot = false,
   }) {
     if (list.isEmpty) {
-      return _buildLeafNode(keyName, '[]', currentOffset);
+      return _buildLeafNode(keyName, const [], currentOffset);
     }
 
     final children = <Widget>[];
@@ -150,10 +157,6 @@ class JsonTreeView extends StatelessWidget {
     bool isRoot = false,
   }) {
     final length = formData.fields.length + formData.files.length;
-    if (length == 0) {
-      return _buildLeafNode(keyName, '{}', currentOffset);
-    }
-
     final children = <Widget>[];
     final titleCount = titleMatchCount(keyName, searchQuery);
     var offset = currentOffset + titleCount;
@@ -190,20 +193,18 @@ class JsonTreeView extends StatelessWidget {
   }
 
   /// Counts the search matches that this widget will actually render and
-  /// highlight for [data] with the given [query].
+  /// highlight for [node], which comes from [nodeOf], with the given [query].
   ///
   /// This must be used (instead of counting matches in pretty-printed JSON) by
   /// any code that reserves match-index offsets for a section rendered by
-  /// [JsonTreeView]. The tree linearizes data into `"key" : value,` rows and
-  /// renders non-`Map<String, dynamic>` values as a single leaf, so counting
-  /// over pretty JSON would diverge from what is highlighted and desync the
-  /// active-match navigation.
+  /// [JsonTreeView]. The tree linearizes data into `"key" : value,` rows, so
+  /// counting over pretty JSON would diverge from what is highlighted and
+  /// desync the active-match navigation.
   static int countMatches(dynamic node, String query, {String? key}) {
     if (query.isEmpty) return 0;
 
     final isEmptyCollection = (node is Map<String, dynamic> && node.isEmpty) ||
-        (node is List && node.isEmpty) ||
-        (node is FormData && node.fields.isEmpty && node.files.isEmpty);
+        (node is List && node.isEmpty);
 
     if (node is Map<String, dynamic> && !isEmptyCollection) {
       // The node's own key is rendered (and highlighted) in the expansion-tile
@@ -219,7 +220,7 @@ class JsonTreeView extends StatelessWidget {
         count += countMatches(item, query);
       }
       return count;
-    } else if (node is FormData && !isEmptyCollection) {
+    } else if (node is FormData) {
       var count = titleMatchCount(key, query);
       for (final field in node.fields) {
         count += countMatches(field.value, query, key: field.key);
@@ -230,9 +231,7 @@ class JsonTreeView extends StatelessWidget {
       }
       return count;
     } else {
-      // Leaf, including empty collections which are rendered as '{}' / '[]'.
-      final leafValue = isEmptyCollection ? (node is List ? '[]' : '{}') : node;
-      final formattedValue = _leafText(leafValue);
+      final formattedValue = _leafText(node);
       final fullText =
           '${key != null ? '"$key" : ' : ''}$formattedValue${key != null ? ',' : ''}';
       return SearchHelper.findMatches(text: fullText, query: query).length;
@@ -250,20 +249,21 @@ class JsonTreeView extends StatelessWidget {
   static String _buildTitleString(String? key) =>
       key != null ? '"$key" : ' : '';
 
-  static String _fileValue(MultipartFile file) =>
-      '(${(file.length ~/ 1024).toStringAsFixed(1)} kb) - ${file.filename}';
+  static String _fileValue(MultipartFile file) {
+    final size = file.length < 1024
+        ? '${file.length} bytes'
+        : '${(file.length / 1024).toStringAsFixed(1)} kb';
+    return '($size) - ${file.filename}';
+  }
 
-  static String _leafText(dynamic value) =>
-      (value is String && value != '{}' && value != '[]')
-          ? '"$value"'
-          : '$value';
+  static String _leafText(dynamic value) => value is String
+      ? '"$value"'
+      : '$value';
 
   Widget _buildLeafNode(String? key, dynamic value, int currentOffset) {
     Color valueColor;
 
-    if (value is String && (value == '{}' || value == '[]')) {
-      valueColor = _isDarkMode ? Colors.white : Colors.black87;
-    } else if (value is String) {
+    if (value is String) {
       valueColor = _isDarkMode ? Colors.green.shade300 : Colors.green.shade700;
     } else if (value is num) {
       valueColor = _isDarkMode ? Colors.blue.shade300 : Colors.blue.shade700;

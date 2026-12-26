@@ -27,12 +27,17 @@ String textToEdit(dynamic value) {
   }
   if (value is FormData) {
     if (value.fields.isEmpty) return '';
-    final fields = value.fields.map(
-      (e) => '  {${jsonEncode(e.key)}: ${jsonEncode(e.value)}}',
-    );
-    return '[\n${fields.join(',\n')}\n]';
+    return formText(value.fields);
   }
-  return const JsonEncoder.withIndent('  ').convert(_plain(value));
+  return const JsonEncoder.withIndent('  ').convert(plainJson(value));
+}
+
+/// The [fields] of a form, one in each line. A list, because names can repeat.
+String formText(Iterable<MapEntry<String, String?>> fields) {
+  final lines = fields.map(
+    (e) => '  {${jsonEncode(e.key)}: ${jsonEncode(e.value)}}',
+  );
+  return '[\n${lines.join(',\n')}\n]';
 }
 
 /// The value that [text] stands for after an edit of [original]. An empty text is
@@ -109,10 +114,10 @@ FormData? _readForm(FormData original, String text) {
 }
 
 /// [value] with only what JSON has.
-dynamic _plain(dynamic value) {
+dynamic plainJson(dynamic value) {
   value = jsonOf(value);
-  if (value is Map) return value.map((k, v) => MapEntry('$k', _plain(v)));
-  if (value is Iterable) return value.map(_plain).toList();
+  if (value is Map) return value.map((k, v) => MapEntry('$k', plainJson(v)));
+  if (value is Iterable) return value.map(plainJson).toList();
   final isJson =
       value == null ||
       value is String ||
@@ -125,7 +130,7 @@ dynamic _plain(dynamic value) {
 /// or a file does not become the text that stands for it.
 dynamic _keepUnchanged(dynamic original, dynamic edited) {
   // As text, because 1 == 1.0.
-  if (jsonEncode(_plain(original)) == jsonEncode(edited)) return original;
+  if (jsonEncode(plainJson(original)) == jsonEncode(edited)) return original;
   original = jsonOf(original);
   if (original is Map && edited is Map) {
     final values = original.map((k, v) => MapEntry('$k', v));
@@ -146,7 +151,7 @@ dynamic _keepUnchanged(dynamic original, dynamic edited) {
     // Items were added or removed, so only their text says which is which.
     final byText = <String, List>{};
     for (final item in original) {
-      (byText[jsonEncode(_plain(item))] ??= []).add(item);
+      (byText[jsonEncode(plainJson(item))] ??= []).add(item);
     }
     return [
       for (final item in edited)

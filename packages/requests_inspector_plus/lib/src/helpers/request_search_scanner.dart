@@ -111,7 +111,7 @@ class RequestSearchScanner {
   /// via the tree's own linearization in tree view, or over pretty-printed
   /// JSON (line by line, which equals the whole-text count) in text view.
   int _jsonCount(dynamic data) => isTreeView
-      ? JsonTreeView.countMatches(data, query)
+      ? JsonTreeView.countMatches(JsonTreeView.nodeOf(data), query)
       : SearchHelper.findMatches(
           text: JsonPrettyConverter().convert(data),
           query: query,
