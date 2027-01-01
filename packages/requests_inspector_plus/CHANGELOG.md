@@ -1,4 +1,4 @@
-## Unreleased
+## 3.0.0
 
 - **Breaking:** `RequestsInspector` is off by default in release builds. Pass `enabled: true` to keep it on there, for example in a build for testers. Debug and profile builds are unchanged.
 
