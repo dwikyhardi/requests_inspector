@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,6 +52,22 @@ void main() {
     navigatorKey.currentState!.pop();
     await tester.pumpAndSettle();
     expect(await edited, isNull);
+  });
+
+  // `flutter test --dart-define=dart.vm.product=true` checks a release build.
+  testWidgets('the inspector is on by default, except in release builds', (
+    tester,
+  ) async {
+    InspectorController().dispose();
+    await tester.pumpWidget(
+      const RequestsInspector(
+        showInspectorOn: ShowInspectorOn.None,
+        child: SizedBox(),
+      ),
+    );
+    expect(find.byType(Banner), kReleaseMode ? findsNothing : findsOneWidget);
+    await tester.runAsync(send);
+    expect(InspectorController().requestsList, hasLength(kReleaseMode ? 0 : 1));
   });
 
   test('nothing is kept while the inspector is off', () async {

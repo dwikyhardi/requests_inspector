@@ -79,7 +79,7 @@ dependencies:
       path: packages/requests_inspector_plus
 ```
 
-First, add it at the top of your `MaterialApp` with `enabled: true`.
+First, add it at the top of your `MaterialApp`.
 
 ```dart
 void main() {
@@ -88,6 +88,10 @@ void main() {
   ));
 }
 ```
+
+The inspector is on in debug and profile builds, and off in release builds. Pass
+`enabled` to decide yourself, for example for a
+[release build for testers](#in-a-release-build-for-testers).
 
 ### 1\. RESTful API:
 
@@ -355,8 +359,8 @@ This works for requests that pass through `RequestsInspectorInterceptor` or
 
 #### In a release build for testers
 
-The viewer is off in release builds. Turn it on yourself for a build that only
-testers get:
+The inspector and the viewer are off in release builds. Turn them on yourself for
+a build that only testers get:
 
 ```dart
 RequestsInspector(
@@ -463,7 +467,6 @@ So you can specify `showInspectorOn` with `ShowInspectorOn.LongPress`.
 ```dart
 void main() {
   runApp(const RequestsInspector(
-    enabled: true,
     showInspectorOn: ShowInspectorOn.LongPress,
     child: MyApp(),
   ));
@@ -475,7 +478,6 @@ OR, you can just pass `ShowInspectorOn.Both` to open the `Inspector` with `Shaki
 ```dart
 void main() {
   runApp(const RequestsInspector(
-    enabled: true,
     showInspectorOn: ShowInspectorOn.Both,
     child: MyApp(),
   ));
