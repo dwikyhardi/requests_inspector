@@ -13,12 +13,17 @@ class RequestsInspector extends StatelessWidget {
   /// Pass your `navigatorKey` of your MaterialApp to enable Request & Response `Stopper` Dialogs.
   /// And if you don't want to use it, you can pass it as `null`.
   ///
+  /// [enabled] is `false` in release builds by default, and then only [child] is
+  /// shown and no request is kept. Pass `true` to use the inspector in a release
+  /// build for testers.
+  ///
   /// [liveViewer] lets a person connect the app to a computer that runs
   /// `requests_inspector_viewer`. Nothing is sent until they do. It is `false`
-  /// in release builds; pass `true` to offer it in a release build for testers.
+  /// in release builds; pass `true`, together with [enabled], to offer it in a
+  /// release build for testers.
   const RequestsInspector({
     super.key,
-    bool enabled = true,
+    bool enabled = !kReleaseMode,
     bool hideInspectorBanner = false,
     ShowInspectorOn showInspectorOn = ShowInspectorOn.Both,
     required Widget child,

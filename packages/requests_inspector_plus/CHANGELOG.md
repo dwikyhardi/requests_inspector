@@ -1,3 +1,7 @@
+## Unreleased
+
+- **Breaking:** `RequestsInspector` is off by default in release builds. Pass `enabled: true` to keep it on there, for example in a build for testers. Debug and profile builds are unchanged.
+
 ## 2.0.0
 
 - **Breaking:** `connectivity_plus`, `graphql_flutter` and `cupertino_ui` are no longer dependencies, because the package never used them. An app that imports one of them must add it to its own `pubspec.yaml`.
